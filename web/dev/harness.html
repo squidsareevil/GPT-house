@@ -1,0 +1,491 @@
+<!doctype html>
+<!--
+  Dev harness: a fake ChatGPT conversation around the home-finder widget.
+  Served at / by scripts/dev-widget.ts. Plain HTML/JS, no build step.
+
+  - "Runs the model" with a tiny router: show_search_form on load (or when you type a search like
+    "beds 3 under 650k"), next_batch for "next batch"/"round"/"show me", show_saved for "saved",
+    show_list for "list". Each model tool call appends a widget iframe.
+  - Each widget iframe is /widget?slot=N. Before creating it, the harness POSTs its initial
+    globals (toolOutput, widgetState, theme, displayMode, ...) to /api/slot, and the server
+    inlines them ahead of the mock window.openai (web/dev/openai-bridge.js).
+  - Live changes (theme, width, display mode) go to widgets as postMessage "set_globals"; the
+    mock applies them and fires "openai:set_globals", as ChatGPT does.
+  - The conversation (messages, widget toolOutput + widgetState) is kept in sessionStorage, so a
+    reload restores it. Reset clears it and the server's in-memory searches.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home finder · dev harness</title>
+<style>
+  :root {
+    --bar-h: 48px; --log-w: 380px; --composer-h: 96px;
+    --bg: #ffffff; --fg: #0d0d0d; --muted: #6b6b6b; --border: #e5e5e5; --bubble: #f4f4f4;
+    --panel: #fafafa; --input: #ffffff; --accent: #10a37f; --code: #f6f6f6;
+  }
+  body[data-theme="dark"] {
+    --bg: #212121; --fg: #ececec; --muted: #a0a0a0; --border: #3a3a3a; --bubble: #303030;
+    --panel: #181818; --input: #303030; --accent: #19c37d; --code: #111;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input { font: inherit; color: inherit; }
+
+  /* ---- toolbar ---- */
+  .bar { position: fixed; inset: 0 0 auto 0; height: var(--bar-h); display: flex; align-items: center; gap: 10px;
+         padding: 0 14px; border-bottom: 1px solid var(--border); background: var(--bg); z-index: 60; font-size: 13px; }
+  .bar h1 { font-size: 14px; font-weight: 600; margin: 0 8px 0 0; white-space: nowrap; }
+  .bar .info { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; background: transparent; padding: 4px 10px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--bubble); font-weight: 600; }
+  .btn { border: 1px solid var(--border); background: transparent; border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+  .btn:hover, .seg button:hover { background: var(--bubble); }
+  .bar label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+  .bar input { width: 110px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--input); }
+
+  /* ---- chat ---- */
+  main { padding: calc(var(--bar-h) + 24px) 16px calc(var(--composer-h) + 32px); }
+  body.log-open main, body.log-open .composer { margin-right: var(--log-w); }
+  .chat { max-width: 768px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; transition: max-width .2s; }
+  body.mobile .chat, body.mobile .composer-inner { max-width: 390px; }
+  .msg-user { align-self: flex-end; max-width: 80%; background: var(--bubble); padding: 8px 14px; border-radius: 18px; white-space: pre-wrap; }
+  .msg-assistant { align-self: flex-start; max-width: 100%; color: var(--fg); white-space: pre-wrap; }
+  .msg-assistant.dim { color: var(--muted); font-size: 13px; font-style: italic; }
+  .tool-chip { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .tool-chip b { color: var(--fg); font-weight: 600; }
+  .tool-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .widget .frame-wrap { border: 1px solid var(--border); border-radius: 16px; overflow: hidden; background: var(--bg); }
+  .widget iframe { display: block; width: 100%; height: 160px; border: 0; background: transparent; color-scheme: normal; }
+  .widget .fs-head { display: none; }
+
+  /* fullscreen: cover the chat between toolbar and composer, like ChatGPT's fullscreen view */
+  .widget.fs .frame-wrap { position: fixed; top: var(--bar-h); left: 0; right: 0; bottom: var(--composer-h); z-index: 40;
+                           border: 0; border-radius: 0; display: flex; flex-direction: column; }
+  body.log-open .widget.fs .frame-wrap { right: var(--log-w); }
+  .widget.fs .fs-head { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .widget.fs .fs-head .title { flex: 1; color: var(--muted); }
+  .widget.fs iframe { flex: 1; height: auto !important; }
+  .widget.fs .placeholder { display: block; }
+  .widget .placeholder { display: none; color: var(--muted); font-size: 13px; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 12px; }
+
+  /* ---- composer ---- */
+  .composer { position: fixed; left: 0; right: 0; bottom: 0; height: var(--composer-h); padding: 12px 16px 20px;
+              background: linear-gradient(to top, var(--bg) 75%, transparent); z-index: 50; }
+  .composer-inner { max-width: 768px; margin: 0 auto; display: flex; gap: 8px; align-items: center; background: var(--input);
+                    border: 1px solid var(--border); border-radius: 26px; padding: 6px 6px 6px 18px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
+  .composer input { flex: 1; border: 0; outline: 0; background: transparent; padding: 8px 0; }
+  .composer button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--fg); color: var(--bg); cursor: pointer; font-size: 16px; }
+  .composer .hint { max-width: 768px; margin: 4px auto 0; font-size: 11px; color: var(--muted); text-align: center; }
+
+  /* ---- debug log ---- */
+  .log { position: fixed; top: var(--bar-h); right: 0; bottom: 0; width: var(--log-w); border-left: 1px solid var(--border);
+         background: var(--panel); display: none; flex-direction: column; z-index: 55; font-size: 12px; }
+  body.log-open .log { display: flex; }
+  .log-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--border); font-weight: 600; }
+  .log-items { overflow: auto; flex: 1; padding: 6px 8px; }
+  .log details { border-bottom: 1px solid var(--border); padding: 4px 2px; }
+  .log summary { cursor: pointer; list-style: none; display: flex; gap: 6px; align-items: baseline; }
+  .log summary::-webkit-details-marker { display: none; }
+  .log .t { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .log .tag { padding: 0 6px; border-radius: 6px; background: var(--bubble); font-weight: 600; }
+  .log .tag.call { color: #2b7de9; } .log .tag.model { color: #a35ee0; } .log .tag.state { color: #c27c0e; }
+  .log .tag.err { color: #e5484d; } .log .tag.ui { color: var(--accent); }
+  .log pre { margin: 4px 0; padding: 6px; background: var(--code); border-radius: 6px; white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto; }
+  @media (max-width: 1100px) {
+    .log, body.log-open .log { display: none; }
+    body.log-open main, body.log-open .composer { margin-right: 0; }
+    body.log-open .widget.fs .frame-wrap { right: 0; }
+    #logToggle { display: none; }
+  }
+</style>
+</head>
+<body data-theme="light" class="log-open">
+
+<header class="bar">
+  <h1>Home finder · dev harness</h1>
+  <span class="info" id="info"></span>
+  <span class="seg" id="themeSeg"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="seg" id="widthSeg"><button data-v="desktop">Desktop 768</button><button data-v="mobile">Mobile 390</button></span>
+  <label>subject <input id="subject" spellcheck="false"></label>
+  <button class="btn" id="reset" title="Clear the conversation and the server's searches">Reset</button>
+  <button class="btn" id="logToggle">Log</button>
+</header>
+
+<main><div class="chat" id="chat"></div></main>
+
+<form class="composer" id="composer" autocomplete="off">
+  <div class="composer-inner">
+    <input id="prompt" placeholder="Message ChatGPT. Try: beds 3 under 650k · show me the next batch · show my saved homes · full list">
+    <button type="submit" aria-label="Send">&uarr;</button>
+  </div>
+  <div class="hint">Simulated model: routes your message to a tool. Enter on an empty box opens the search form.</div>
+</form>
+
+<aside class="log" id="log">
+  <div class="log-head">Debug log <button class="btn" id="logClear">Clear</button></div>
+  <div class="log-items" id="logItems"></div>
+</aside>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// State (persisted in sessionStorage)
+// ---------------------------------------------------------------------------
+
+const STORE_KEY = "gpt-house-dev-harness";
+const S = Object.assign(
+  { theme: "light", width: "desktop", subject: "dev-user", logOpen: true, items: [], nextId: 1 },
+  JSON.parse(sessionStorage.getItem(STORE_KEY) || "{}"),
+);
+/** Live widgets by item id: { item, wrap, iframe, sizedByWidget } */
+const widgets = new Map();
+
+function persist() {
+  try { sessionStorage.setItem(STORE_KEY, JSON.stringify(S)); }
+  catch (e) { log("ui", "sessionStorage full; conversation won't survive reload", String(e), true); }
+}
+
+const $ = (id) => document.getElementById(id);
+const chat = $("chat");
+
+async function api(path, body) {
+  const res = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error || "HTTP " + res.status);
+  return json;
+}
+
+// ---------------------------------------------------------------------------
+// Debug log
+// ---------------------------------------------------------------------------
+
+/** JSON for the log, with data: URIs (inline photos) shortened. */
+function pretty(v) {
+  return JSON.stringify(v, (k, x) => (typeof x === "string" && x.startsWith("data:") ? `data:… (${x.length} chars)` : x), 2);
+}
+
+function log(kind, title, detail, isErr) {
+  const d = document.createElement("details");
+  const time = new Date().toLocaleTimeString([], { hour12: false });
+  d.innerHTML = `<summary><span class="t">${time}</span><span class="tag ${isErr ? "err" : kind}"></span><span class="s"></span></summary>`;
+  d.querySelector(".tag").textContent = { call: "callTool", model: "model", state: "widgetState", ui: "ui" }[kind] || kind;
+  d.querySelector(".s").textContent = title;
+  if (detail !== undefined) {
+    const pre = document.createElement("pre");
+    pre.textContent = typeof detail === "string" ? detail : pretty(detail);
+    d.appendChild(pre);
+  }
+  const box = $("logItems");
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  box.appendChild(d);
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+function summarize(r) {
+  const s = r && r.structuredContent;
+  if (!s) return r && r.isError ? "error" : "";
+  const bits = [s.view && "view " + s.view];
+  if (Array.isArray(s.homes)) bits.push(s.homes.length + " homes");
+  if (s.round != null) bits.push("round " + s.round);
+  if (s.error) bits.push("error: " + s.error);
+  return bits.filter(Boolean).join(", ");
+}
+
+// ---------------------------------------------------------------------------
+// Globals sent to widgets
+// ---------------------------------------------------------------------------
+
+function availableHeight() {
+  return Math.max(320, window.innerHeight - parseInt(getComputedStyle(document.documentElement).getPropertyValue("--bar-h")) - 96 - 44);
+}
+function userAgent() {
+  return S.width === "mobile"
+    ? { device: { type: "mobile" }, capabilities: { hover: false, touch: true } }
+    : { device: { type: "desktop" }, capabilities: { hover: true, touch: false } };
+}
+function globalsFor(item) {
+  return {
+    toolInput: item.toolInput || {},
+    toolOutput: item.toolOutput ?? null,
+    toolResponseMetadata: item.meta ?? null,
+    widgetState: item.widgetState ?? null,
+    theme: S.theme,
+    displayMode: item.displayMode || "inline",
+    maxHeight: availableHeight(),
+    locale: "en-US",
+    userAgent: userAgent(),
+    safeArea: { insets: { top: 0, bottom: 0, left: 0, right: 0 } },
+  };
+}
+function sendGlobals(w, globals) {
+  w.iframe.contentWindow?.postMessage({ source: "openai-harness", type: "set_globals", globals }, "*");
+}
+function broadcast(globals) {
+  for (const w of widgets.values()) sendGlobals(w, typeof globals === "function" ? globals(w) : globals);
+}
+
+// ---------------------------------------------------------------------------
+// Rendering chat items
+// ---------------------------------------------------------------------------
+
+function renderText(item) {
+  const el = document.createElement("div");
+  el.className = item.type === "user" ? "msg-user" : "msg-assistant" + (item.dim ? " dim" : "");
+  el.textContent = item.text;
+  chat.appendChild(el);
+}
+
+function addItem(item) {
+  item.id = S.nextId++;
+  S.items.push(item);
+  persist();
+  return item;
+}
+
+function say(type, text, dim) {
+  const item = addItem({ type, text, dim: !!dim });
+  renderText(item);
+  scrollToBottom();
+}
+
+function scrollToBottom() {
+  requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }));
+}
+
+async function mountWidget(item) {
+  const { slot } = await api("/api/slot", { subject: S.subject, globals: globalsFor(item) });
+  const wrap = document.createElement("div");
+  wrap.className = "widget";
+  wrap.innerHTML =
+    `<div class="tool-chip"><span class="dot"></span>Austin Home Finder · <b></b> · slot ${slot}</div>` +
+    `<div class="placeholder">Shown in fullscreen.</div>` +
+    `<div class="frame-wrap"><div class="fs-head"><button class="btn back">&larr; Back to chat</button><span class="title"></span><button class="btn close" title="requestDisplayMode inline">&times;</button></div>` +
+    `<iframe title="widget"></iframe></div>`;
+  wrap.querySelector(".tool-chip b").textContent = item.tool;
+  wrap.querySelector(".fs-head .title").textContent = "Austin Home Finder · " + item.tool;
+  const iframe = wrap.querySelector("iframe");
+  const w = { item, wrap, iframe, sizedByWidget: false };
+  widgets.set(item.id, w);
+  wrap.querySelector(".back").onclick = wrap.querySelector(".close").onclick = () => setMode(w, "inline");
+  iframe.addEventListener("load", () => watchHeight(w));
+  iframe.src = "/widget?slot=" + slot;
+  chat.appendChild(wrap);
+  if (item.displayMode === "fullscreen") applyModeClass(w);
+}
+
+/** Fallback sizing: until the widget calls notifyIntrinsicHeight, follow its document height (same origin). */
+function watchHeight(w) {
+  try {
+    const win = w.iframe.contentWindow, doc = w.iframe.contentDocument;
+    const measure = () => {
+      if (w.sizedByWidget || w.item.displayMode === "fullscreen") return;
+      const h = Math.ceil(doc.documentElement.getBoundingClientRect().height);
+      if (h > 0) w.iframe.style.height = h + "px";
+    };
+    const ro = new win.ResizeObserver(measure);
+    ro.observe(doc.documentElement);
+    if (doc.body) ro.observe(doc.body);
+    measure();
+  } catch (e) { /* cross-origin: rely on notifyIntrinsicHeight */ }
+}
+
+function applyModeClass(w) {
+  w.wrap.classList.toggle("fs", w.item.displayMode === "fullscreen");
+  document.body.style.overflow = [...widgets.values()].some((x) => x.item.displayMode === "fullscreen") ? "hidden" : "";
+}
+
+function setMode(w, mode) {
+  if (mode !== "fullscreen") mode = "inline"; // pip is not simulated
+  if (mode === "fullscreen") for (const other of widgets.values()) if (other !== w && other.item.displayMode === "fullscreen") setMode(other, "inline");
+  if (w.item.displayMode === mode) return;
+  w.item.displayMode = mode;
+  persist();
+  applyModeClass(w);
+  sendGlobals(w, { displayMode: mode, maxHeight: availableHeight() });
+  log("ui", `displayMode → ${mode} (widget #${w.item.id})`);
+  if (mode === "inline") w.wrap.scrollIntoView({ block: "nearest" });
+}
+
+// ---------------------------------------------------------------------------
+// Simulated model
+// ---------------------------------------------------------------------------
+
+/** Tiny parse of "beds 3 under 650k east condo" into a show_search_form prefill. */
+function parsePrefill(text) {
+  const t = text.toLowerCase().replace(/,/g, "");
+  const p = {};
+  let m;
+  const money = (n, unit) => Math.round(parseFloat(n) * (unit === "m" ? 1e6 : unit === "k" ? 1e3 : 1));
+  if ((m = t.match(/(\d+)\s*\+?\s*(?:bd|br|beds?|bedrooms?)\b/)) || (m = t.match(/\b(?:beds?|bedrooms?)\s*(\d+)/))) p.beds_min = +m[1];
+  if ((m = t.match(/(\d+(?:\.5)?)\s*\+?\s*(?:ba|baths?|bathrooms?)\b/)) || (m = t.match(/\b(?:baths?|bathrooms?)\s*(\d+(?:\.5)?)/))) p.baths_min = +m[1];
+  if ((m = t.match(/(?:under|below|max|up to|<)\s*\$?(\d+(?:\.\d+)?)\s*(k|m)?\b/))) p.price_max = money(m[1], m[2]);
+  if ((m = t.match(/(?:over|above|from|min|at least|>)\s*\$?(\d+(?:\.\d+)?)\s*(k|m)?\b(?!\s*(?:bd|br|beds?|bedrooms?|ba|baths?))/))) p.price_min = money(m[1], m[2]);
+  const regions = [...new Set((t.match(/\b(central|north|east|south|west)\b/g) || []))];
+  if (regions.length) p.regions = regions;
+  const types = [];
+  if (/\bhouses?\b/.test(t)) types.push("house");
+  if (/\btown(home|house)s?\b/.test(t)) types.push("townhome");
+  if (/\bcondos?\b/.test(t)) types.push("condo");
+  if (types.length) p.home_types = types;
+  return Object.keys(p).length ? p : null;
+}
+
+/** Decide which tool the "model" calls for a user message. */
+function route(text) {
+  const t = text.toLowerCase().trim();
+  if (/^round \d+/.test(t) || /\b(next|new|another) (batch|round)\b/.test(t)) return { tool: "next_batch", args: {} };
+  if (/\bsaved\b/.test(t)) return { tool: "show_saved", args: {} };
+  if (/\bfull list\b|\blist\b/.test(t)) return { tool: "show_list", args: { sort: "best", page: 1 } };
+  if (/\bshow me\b|\bmore homes\b|\bbatch\b|\bround\b/.test(t)) return { tool: "next_batch", args: {} };
+  const prefill = parsePrefill(t);
+  if (!t || prefill || /\b(search|find|form|look(ing)? for|homes?|house)\b/.test(t)) return { tool: "show_search_form", args: prefill ? { prefill } : {} };
+  return null;
+}
+
+async function runModel(text) {
+  const r = route(text);
+  if (!r) { say("assistant", "(model would reply here)", true); return; }
+  log("model", `${r.tool}`, r.args);
+  const t0 = performance.now();
+  let result;
+  try {
+    result = await api("/api/call", { name: r.tool, arguments: r.args, subject: S.subject });
+  } catch (e) {
+    log("call", `${r.tool} failed`, String(e), true);
+    say("assistant", `(tool ${r.tool} failed: ${e.message})`, true);
+    return;
+  }
+  const ms = Math.round(performance.now() - t0);
+  log("call", `${r.tool} · ${ms}ms · model · ${summarize(result)}`, { arguments: r.args, result }, result.isError);
+  const item = addItem({ type: "widget", tool: r.tool, toolInput: r.args, toolOutput: result.structuredContent ?? null, meta: result._meta ?? null, widgetState: null, displayMode: "inline" });
+  await mountWidget(item);
+  const text0 = result.content && result.content[0] && result.content[0].text;
+  if (text0) say("assistant", "Model sees: " + (text0.length > 280 ? text0.slice(0, 280) + "…" : text0), true);
+  scrollToBottom();
+}
+
+async function userTurn(text) {
+  say("user", text || "Help me find a home in Austin.");
+  await runModel(text);
+}
+
+// ---------------------------------------------------------------------------
+// Messages from widgets (the mock window.openai)
+// ---------------------------------------------------------------------------
+
+window.addEventListener("message", (e) => {
+  const d = e.data;
+  if (!d || d.source !== "openai-mock") return;
+  const w = [...widgets.values()].find((x) => x.iframe.contentWindow === e.source);
+  if (!w) return;
+  const p = d.payload || {};
+  const tag = `#${w.item.id}`;
+  switch (d.type) {
+    case "callTool":
+      log("call", `${p.name} · ${p.ms}ms · widget ${tag} · ${p.error || summarize(p.result)}`, { arguments: p.args, result: p.result, error: p.error }, p.isError);
+      break;
+    case "setWidgetState":
+      w.item.widgetState = p;
+      persist();
+      log("state", `setWidgetState ${tag}`, p);
+      break;
+    case "sendFollowUpMessage":
+      log("ui", `sendFollowUpMessage ${tag}`, p.prompt);
+      if (w.item.displayMode === "fullscreen") setMode(w, "inline");
+      userTurn(p.prompt);
+      break;
+    case "requestDisplayMode":
+      log("ui", `requestDisplayMode ${tag}: ${p.mode}`);
+      setMode(w, p.mode);
+      break;
+    case "notifyIntrinsicHeight":
+      w.sizedByWidget = true;
+      if (Number.isFinite(p.height) && p.height > 0) w.iframe.style.height = Math.ceil(p.height) + "px";
+      break;
+    case "openExternal":
+      log("ui", `openExternal ${tag}`, p.href);
+      if (p.href) window.open(p.href, "_blank", "noopener");
+      break;
+    case "requestClose":
+      log("ui", `requestClose ${tag}`);
+      setMode(w, "inline");
+      break;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Toolbar
+// ---------------------------------------------------------------------------
+
+function syncToolbar() {
+  document.body.dataset.theme = S.theme;
+  document.body.classList.toggle("mobile", S.width === "mobile");
+  document.body.classList.toggle("log-open", S.logOpen);
+  for (const b of $("themeSeg").children) b.setAttribute("aria-pressed", String(b.dataset.v === S.theme));
+  for (const b of $("widthSeg").children) b.setAttribute("aria-pressed", String(b.dataset.v === S.width));
+  $("subject").value = S.subject;
+}
+
+$("themeSeg").onclick = (e) => {
+  const v = e.target.dataset && e.target.dataset.v;
+  if (!v || v === S.theme) return;
+  S.theme = v; persist(); syncToolbar();
+  broadcast({ theme: v });
+  log("ui", "theme → " + v);
+};
+$("widthSeg").onclick = (e) => {
+  const v = e.target.dataset && e.target.dataset.v;
+  if (!v || v === S.width) return;
+  S.width = v; persist(); syncToolbar();
+  broadcast({ userAgent: userAgent() });
+  log("ui", "width → " + v);
+};
+$("subject").onchange = () => {
+  S.subject = $("subject").value.trim() || "dev-user";
+  persist(); syncToolbar();
+  for (const w of widgets.values()) w.iframe.contentWindow?.postMessage({ source: "openai-harness", type: "set_subject", subject: S.subject }, "*");
+  log("ui", "subject → " + S.subject);
+};
+$("logToggle").onclick = () => { S.logOpen = !S.logOpen; persist(); syncToolbar(); };
+$("logClear").onclick = () => { $("logItems").innerHTML = ""; };
+$("reset").onclick = async () => {
+  await api("/api/reset", {});
+  widgets.clear();
+  chat.innerHTML = "";
+  $("logItems").innerHTML = "";
+  S.items = []; S.nextId = 1; persist();
+  document.body.style.overflow = "";
+  log("ui", "reset: conversation and server searches cleared");
+  userTurn("");
+};
+$("composer").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("prompt").value.trim();
+  $("prompt").value = "";
+  userTurn(text);
+};
+window.addEventListener("resize", () => broadcast({ maxHeight: availableHeight() }));
+
+// ---------------------------------------------------------------------------
+// Boot: restore the conversation or start one
+// ---------------------------------------------------------------------------
+
+(async function boot() {
+  syncToolbar();
+  api("/api/info").then((i) => { $("info").textContent = `provider: ${i.provider} · widget: ${i.widget}`; }).catch(() => {});
+  if (!S.items.length) return userTurn("");
+  log("ui", `restored ${S.items.length} items from sessionStorage`);
+  for (const item of S.items) {
+    if (item.type === "widget") await mountWidget(item);
+    else renderText(item);
+  }
+  scrollToBottom();
+})();
+</script>
+</body>
+</html>
