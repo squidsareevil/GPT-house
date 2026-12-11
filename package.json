@@ -4,11 +4,17 @@
   "description": "ChatGPT app (Apps SDK / MCP server) that curates Austin homes for sale in rounds of 3",
   "main": "dist/server.js",
   "scripts": {
+    "predev": "npm run build:widget",
     "dev": "tsx watch src/server.ts",
+    "prestart": "npm run build:widget",
     "start": "tsx src/server.ts",
-    "build": "tsc",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "build": "tsc && npm run build:widget",
+    "typecheck": "tsc --noEmit && tsc -p web/tsconfig.json",
+    "test": "vitest run",
+    "predev:widget": "npm run build:widget",
+    "dev:widget": "tsx scripts/dev-widget.ts",
+    "build:widget": "tsx web/build.ts",
+    "watch:widget": "tsx web/build.ts --watch"
   },
   "repository": {
     "type": "git",
@@ -28,6 +34,8 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "preact": "^11.3.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
