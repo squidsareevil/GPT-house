@@ -14,7 +14,8 @@
     "predev:widget": "npm run build:widget",
     "dev:widget": "tsx scripts/dev-widget.ts",
     "build:widget": "tsx web/build.ts",
-    "watch:widget": "tsx web/build.ts --watch"
+    "watch:widget": "tsx web/build.ts --watch",
+    "check": "tsx scripts/check-tunnel.ts"
   },
   "repository": {
     "type": "git",
