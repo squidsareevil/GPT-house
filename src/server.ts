@@ -37,9 +37,37 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   return raw ? JSON.parse(raw) : undefined;
 }
 
+/**
+ * One line per MCP request and its HTTP status, e.g.
+ *   [mcp] tools/call show_search_form -> 200 (14 ms)
+ *   [mcp] resources/read ui://widget/home-finder.html -> 200 (3 ms, 63 KB)
+ * Enough to see what ChatGPT asked for when a widget fails to open. LOG_MCP=0 turns it off.
+ */
+function logRequest(body: unknown, res: ServerResponse): void {
+  if (process.env.LOG_MCP === "0") return;
+  const msgs = (Array.isArray(body) ? body : [body]) as { method?: string; params?: { name?: string; uri?: string } }[];
+  const what = msgs
+    .map((m) => [m?.method ?? "?", m?.params?.name ?? m?.params?.uri ?? ""].join(" ").trim())
+    .join(", ");
+  const start = Date.now();
+  let bytes = 0;
+  const write = res.write.bind(res);
+  const end = res.end.bind(res);
+  const count = (chunk: unknown) => {
+    if (typeof chunk === "string" || chunk instanceof Uint8Array) bytes += Buffer.byteLength(chunk as string);
+  };
+  res.write = ((chunk: unknown, ...rest: unknown[]) => (count(chunk), (write as (...a: unknown[]) => boolean)(chunk, ...rest))) as typeof res.write;
+  res.end = ((chunk?: unknown, ...rest: unknown[]) => (count(chunk), (end as (...a: unknown[]) => ServerResponse)(chunk, ...rest))) as typeof res.end;
+  res.on("finish", () => {
+    const size = bytes > 2048 ? `, ${Math.round(bytes / 1024)} KB` : "";
+    console.log(`[mcp] ${what} -> ${res.statusCode} (${Date.now() - start} ms${size})`);
+  });
+}
+
 async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== "POST") {
     // Stateless server: no standalone SSE stream or session teardown.
+    if (process.env.LOG_MCP !== "0") console.log(`[mcp] ${req.method} -> 405 (stateless server, expected)`);
     res.writeHead(405, { "content-type": "application/json", allow: "POST" });
     res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null }));
     return;
@@ -52,6 +80,7 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
     res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null }));
     return;
   }
+  logRequest(body, res);
   const server = buildMcpServer();
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
