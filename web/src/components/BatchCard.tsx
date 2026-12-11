@@ -60,7 +60,7 @@ export function BatchCard(p: Props) {
 
       <div class="tiles">
         {p.batch.homes.map((h) => (
-          <HomeTile key={h.listing_id} home={h} round={p.batch.round} variant="batch" onOpen={p.onOpenHome} />
+          <HomeTile key={h.listing_id} home={h} round={p.batch.round} variant="batch" locked={p.sent} onOpen={p.onOpenHome} />
         ))}
       </div>
 

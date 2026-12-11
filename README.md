@@ -17,10 +17,10 @@ account with developer mode.
 ```bash
 npm install
 cp .env.example .env          # then set REPLIERS_API_KEY
-npm start                     # MCP server on http://localhost:3000/mcp
+npm start                     # builds the widget, then serves MCP on http://localhost:3000/mcp
 ```
 
-Check it's up: `curl localhost:3000/health` should show `"repliers_key_set": true`.
+Check it's up: `curl localhost:3000/health` should show `"repliers_key_set": true` and `"widget": "built"`.
 
 In a second terminal, open a tunnel and note the HTTPS host:
 
@@ -37,13 +37,32 @@ so the widget's domain metadata points at it. Then in ChatGPT:
 4. Choose **No authentication**, accept the warning, and select **Create as a plugin**. You should see 8 tools.
 5. In a new chat, type `@Austin home finder` (or just ask "help me find a house in Austin, 3 beds under 600k").
 
+Then try the flow: fill in the form and tap **Find homes**, rate homes with ✓ / ✕ (add chips or a note,
+or Skip), tap **Show me a new batch**, open a tile for details, and try **Just give me the full list**
+for the fullscreen list and saved homes. You can also type things like "actually I don't care about a
+yard" or "show my saved homes" at any time.
+
 After changing tool names, descriptions or schemas, restart the server, open the plugin and select
-**Refresh**, then start a new chat. ChatGPT's menu names move around; if these differ, follow
+**Refresh**, then start a new chat. ChatGPT caches the widget HTML too: after a widget change, restart
+`npm start` (it rebuilds), select **Refresh**, and start a new chat. ChatGPT's menu names move around; if these differ, follow
 [Connect from ChatGPT](https://developers.openai.com/apps-sdk/deploy/connect-chatgpt).
 
 Free ngrok URLs change on every restart, so update the plugin's Server URL and `PUBLIC_HOST` when it does.
 
-### Without ChatGPT
+### Try the widget without ChatGPT
+
+```bash
+npm run dev:widget                          # http://localhost:5173, no API key needed
+npm run dev:widget -- --live                # same, against Repliers (needs REPLIERS_API_KEY)
+npm run watch:widget                        # optional, in a second terminal: rebuild on save, then reload the page
+```
+
+This opens a fake ChatGPT conversation that runs the real tools over 160 synthetic Austin homes with
+drawn photos. It mimics `window.openai`: follow-up messages go to a tiny "model" that calls
+`next_batch`, `show_saved` or `show_list`, fullscreen works, and there are light/dark and
+desktop/mobile toggles plus a debug log of every tool call and `widgetState`.
+
+### Without a UI
 
 ```bash
 npm start                                   # terminal 1
@@ -52,6 +71,39 @@ npx tsx scripts/probe-repliers.ts           # live provider check (4 Repliers ca
 npx @modelcontextprotocol/inspector         # optional: point it at http://localhost:3000/mcp
 npm test                                    # unit + tool tests, no network
 ```
+
+## Widget
+
+One Preact app in `web/src`, built by `web/build.ts` (esbuild) into a single self-contained
+`web/dist/home-finder.html` with the JS and CSS inlined, about 63 KB. `npm start`, `npm run dev` and
+`npm run dev:widget` build it first. The widget makes no network calls of its own: data comes through
+tools, and photos load from `cdn.repliers.io` (the only CSP domain).
+
+| Screen | Shown for | What it does |
+|---|---|---|
+| Search form | `show_search_form` | Price slider, 5-region map (all on), beds/baths steppers, home type, free text. Submits `start_search` and flips to batch 1 in place. |
+| Batch card | `start_search`, `next_batch` | "What I've learned" pills (× removes one), 2 close + 1 labeled stretch, ✓ / ✕ with a feedback panel (chips + optional note, Skip), a skippable nudge if nothing was rated, then "Show me a new batch" as a follow-up message. |
+| Fullscreen | `show_list`, `show_saved`, or the card's buttons | Learned rail with every rule and the basics (Edit), All matches (sort, Load more, Seen/Saved badges) and Saved homes (chips, note, round, Remove). |
+| Details | any tile | All photos, room-quality bars, facts and the full description, with ✓ / ✕. |
+
+```
+web/src/host.ts          the only file that touches window.openai (swap it for another host)
+web/src/contract.ts      types for docs/tool-contract.md
+web/src/App.tsx          screen routing, shared state, widgetState persistence
+web/src/ratings.tsx      check/cross state and record_feedback calls, shared by every screen
+web/src/followup.ts      the "Round N: Liked …" message for the model (unit tested)
+web/src/components/*     SearchForm, RegionMap, BatchCard, HomeTile, FeedbackPanel, LearnedStrip,
+                         PhotoCarousel, Browse, Details
+scripts/dev-widget.ts    local harness server; web/dev/* is its page and window.openai mock
+```
+
+Behaviour worth knowing:
+- A tap on ✓ / ✕ saves the verdict right away; Done sends the chips and note as a second call.
+  Tapping the same verdict again clears it.
+- A card belongs to one tool call. Its ratings, the batch it flipped to and the latest learned strip are
+  kept in `widgetState`, so reloading the chat restores the card. Once a round is sent, that card shows
+  "Feedback sent" and its buttons lock; the same homes can still be re-rated in the list or saved view.
+- Theme follows ChatGPT (`window.openai.theme`); the card reports its height with `notifyIntrinsicHeight`.
 
 ## Architecture
 
@@ -131,6 +183,7 @@ src/engine/*               rules, hard criteria, similarity, batch picking, push
 src/provider/*             ListingProvider, RepliersProvider, queue, cache, normalize
 src/regions.ts             5 hand-drawn Austin region polygons and adjacency
 src/widget/resource.ts     serves web/dist/home-finder.html, or a stub until the widget is built
+web/                       the widget (see Widget above)
 ```
 
 ## Configuration
