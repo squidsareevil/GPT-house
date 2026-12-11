@@ -1,0 +1,619 @@
+[
+  {
+    "mlsNumber": "ACT2599358",
+    "listPrice": 510000,
+    "listDate": "2026-11-28T00:00:00.000-00:00",
+    "daysOnMarket": 5,
+    "address": {
+      "area": "Travis",
+      "zip": "78724",
+      "country": "US",
+      "city": "Austin",
+      "streetNumber": "7701",
+      "unitNumber": null,
+      "streetDirection": null,
+      "streetName": "Saddle Up",
+      "streetDirectionPrefix": null,
+      "district": null,
+      "streetSuffix": "DR",
+      "neighborhood": "PARKER STATION",
+      "state": "TX",
+      "majorIntersection": null,
+      "communityCode": null,
+      "addressKey": "7701saddleupdriveaustin"
+    },
+    "map": {
+      "latitude": 30.304804,
+      "point": "POINT (-97.630314 30.304804)",
+      "longitude": -97.630314
+    },
+    "images": [
+      "sample/IMG-ACT2599358_16.jpg",
+      "sample/IMG-ACT2599358_0.jpg",
+      "sample/IMG-ACT2599358_1.jpg",
+      "sample/IMG-ACT2599358_2.jpg",
+      "sample/IMG-ACT2599358_3.jpg"
+    ],
+    "details": {
+      "numKitchens": null,
+      "numParkingSpaces": 6,
+      "laundryLevel": null,
+      "zoningDescription": null,
+      "certificationLevel": null,
+      "den": null,
+      "yearBuilt": "2021",
+      "balcony": "Covered, Patio",
+      "exteriorConstruction1": "Frame, HardiPlank Type, Masonry – All Sides, Stone",
+      "elevator": null,
+      "exteriorConstruction2": null,
+      "roofMaterial": "Composition, Shingle",
+      "zoning": null,
+      "basement1": null,
+      "basement2": null,
+      "sqft": "2367",
+      "handicappedEquipped": "Smart Technology",
+      "heating": "Central",
+      "numRooms": null,
+      "landscapeFeatures": null,
+      "landSewer": null,
+      "energyCertification": null,
+      "numBathrooms": 3,
+      "greenPropertyInformationStatement": null,
+      "liveStreamEventURL": null,
+      "zoningType": null,
+      "landAccessType": null,
+      "businessSubType": null,
+      "numKitchensPlus": null,
+      "bathrooms": [],
+      "swimmingPool": "None",
+      "constructionStyleSplitLevel": null,
+      "leaseTerms": null,
+      "numRoomsPlus": null,
+      "flooringType": "Carpet, Laminate, See Remarks",
+      "farmType": null,
+      "landDisposition": null,
+      "viewType": "City, City Lights, Downtown, Hill Country, Panoramic, Park/Greenbelt",
+      "waterfront": null,
+      "style": "Single Family Residence",
+      "loadingType": null,
+      "numGarageSpaces": 2,
+      "parkCostMonthly": null,
+      "airConditioning": "Ceiling Fan(s), Central Air",
+      "familyRoom": null,
+      "constructionStatus": null,
+      "numBedrooms": 4,
+      "description": "**** SAMPLE DATA **** Absolutely stunning Greenbelt & Downtown Austin Skyline views from this gorgeous architectural home that is perched on an oversized corner lot just 15 min from UT and the downtown entertainment district! From the moment you walk up you are greeted by modern upgrades like a glass inlay front door that leads to an amazing open floorplan w beautiful Wood Metro flooring, tall ceilings & lots of big picture windows that boast views all the way to downtown & bring in tons of natural light making this a bright & happy home! The Gourmet kitchen is any chefs dream w 22+ cabinets w brushed nickel hardware, huge Quartz super island, deep farm sink w gooseneck faucet, stainless steel appliances w 5 burner gas range, tasteful gray subway backsplash & big WIP! The oversized primary has motivational views out both windows & a spa like bath w double Quartz vanities, waterfall chrome fixtures, big WIS w tile surround & glass doors + huge WIC! The secondary bath areas are accented w custom mirrors, chair railing, wood accent walls & classic tile surround tubs! The backyard is an absolute show stopper w a lovely covered patio, sitting area, wrought iron fencing & peaceful panoramic views all the way to DT Austin! It is private & quiet & the perfect place to entertain friends & family.  This location is amazing b/c its just a short trip to downtown but also easy access on the Tolls to the new Apple Campus, Dell Computers, Samsung or the new Tesla Giga Factory.  Its rare to get newer construction w these views of the city in a great neighborhood. You can walk to the fishing pond, park & pool or its a short trip to coffee shops, shopping & tons of yummy restaurants! What an amazing place to live! **** SAMPLE DATA ****",
+      "extras": "Dishwasher, Disposal, Gas Range, Microwave, Plumbed For Ice Maker, Free-Standing Gas Range, Stainless Steel Appliance(s), Water Heater",
+      "livingAreaMeasurement": null,
+      "patio": "Covered, Patio",
+      "amperage": null,
+      "centralAirConditioning": null,
+      "furnished": null,
+      "foundationType": "Slab",
+      "sewer": "Public Sewer",
+      "propertyType": "Residential",
+      "HOAFee": "60",
+      "commonElementsIncluded": null,
+      "numDrivewaySpaces": null,
+      "HOAFee2": null,
+      "HOAFee3": null,
+      "numBathroomsPlus": 1,
+      "ceilingType": null,
+      "waterSource": "Public",
+      "numBedroomsPlus": null,
+      "garage": null,
+      "centralVac": null,
+      "sqftRange": null,
+      "driveway": null,
+      "numFireplaces": null,
+      "energuideRating": null,
+      "fireProtection": "Smoke Detector(s)",
+      "storageType": null,
+      "analyticsClick": null,
+      "businessType": null
+    },
+    "lot": {
+      "taxLot": null,
+      "irregular": null,
+      "source": null,
+      "legalDescription": "LOT 1 BLK P PARKER CREEK RANCH PHS 3",
+      "measurement": null,
+      "dimensionsSource": null,
+      "features": "Greenbelt, Bluff, Corner Lot, Cul-De-Sac, Curbs, Level, Native Plants, Near Golf Course, Private, Sprinkler - Automatic, Sprinklers In Rear, Sprinklers In Front, Trees-Small (Under 20 Ft)",
+      "depth": null,
+      "size": "6098.4",
+      "width": null,
+      "squareFeet": 6098.4,
+      "acres": 0.14,
+      "dimensions": "50X120"
+    },
+    "condominium": {
+      "pets": null,
+      "condoCorpNum": null,
+      "parkingType": "Attached, Door-Single, Garage, Garage Door Opener, Garage Faces Front",
+      "fees": {
+        "cableInlc": null,
+        "waterIncl": null,
+        "heatIncl": null,
+        "taxesIncl": null,
+        "parkingIncl": null,
+        "maintenance": 60,
+        "hydroIncl": null
+      },
+      "stories": null,
+      "propertyMgr": null,
+      "lockerLevel": null,
+      "unitNumber": null,
+      "buildingInsurance": null,
+      "locker": null,
+      "condoCorp": "PARKER STATION",
+      "sharesPercentage": null,
+      "ensuiteLaundry": null,
+      "exposure": null,
+      "lockerNumber": null,
+      "lockerUnitNumber": null,
+      "amenities": []
+    },
+    "imageInsights": {
+      "summary": {
+        "quality": {
+          "qualitative": {
+            "features": {
+              "livingRoom": "excellent",
+              "frontOfStructure": "average",
+              "kitchen": "excellent",
+              "diningRoom": "above average",
+              "bathroom": "average",
+              "bedroom": "above average"
+            },
+            "overall": "above average"
+          },
+          "quantitative": {
+            "features": {
+              "livingRoom": 5.1773834229,
+              "frontOfStructure": 3.2395508289,
+              "kitchen": 4.885158062,
+              "diningRoom": 4.0285081863,
+              "bathroom": 3.777841568,
+              "bedroom": 4.5199556351
+            },
+            "overall": 4.274231910699999
+          }
+        }
+      },
+      "images": [
+        {
+          "image": "sample/IMG-ACT2599358_0.jpg",
+          "classification": {
+            "imageOf": "Front of Structure",
+            "prediction": 0.9066650867
+          },
+          "quality": {
+            "qualitative": "average",
+            "quantitative": 3.2395508289
+          }
+        },
+        {
+          "image": "sample/IMG-ACT2599358_3.jpg",
+          "classification": {
+            "imageOf": "Living Room",
+            "prediction": 0.9803903699
+          },
+          "quality": {
+            "qualitative": "excellent",
+            "quantitative": 5.1773834229
+          }
+        },
+        {
+          "image": "sample/IMG-ACT2599358_16.jpg",
+          "classification": {
+            "imageOf": "Bedroom",
+            "prediction": 0.9985750914
+          },
+          "quality": {
+            "qualitative": "above average",
+            "quantitative": 4.3667402267
+          }
+        }
+      ]
+    },
+    "score": 0.65026283
+  },
+  {
+    "mlsNumber": "ACT9789317",
+    "class": "CondoProperty",
+    "listPrice": 775000,
+    "listDate": "2026-11-30T00:00:00.000-00:00",
+    "daysOnMarket": 109,
+    "address": {
+      "area": "Travis",
+      "city": "Austin",
+      "country": "US",
+      "district": null,
+      "majorIntersection": null,
+      "neighborhood": "Kramer Heights Condominiums",
+      "streetDirection": null,
+      "streetName": "Kramer",
+      "streetNumber": "1417",
+      "streetSuffix": "LN",
+      "unitNumber": "19",
+      "zip": "78758",
+      "state": "TX",
+      "communityCode": null,
+      "streetDirectionPrefix": null,
+      "addressKey": "191417kramerlaneaustin"
+    },
+    "map": {
+      "latitude": 30.38315,
+      "longitude": -97.699232,
+      "point": "POINT (-97.699232 30.38315)"
+    },
+    "images": [
+      "sample/IMG-ACT9789317_0.jpg",
+      "sample/IMG-ACT9789317_1.jpg",
+      "sample/IMG-ACT9789317_2.jpg",
+      "sample/IMG-ACT9789317_3.jpg",
+      "sample/IMG-ACT9789317_4.jpg"
+    ],
+    "details": {
+      "airConditioning": "Ceiling Fan(s), Central Air",
+      "basement1": null,
+      "basement2": null,
+      "centralVac": null,
+      "den": null,
+      "description": "**** SAMPLE DATA **** **100% Financing No PMI with Preferred Lender** Welcome to Kramer Heights- 14 Units available with differing floorplans and finishes. Unit 25 is a Duplex Floorplan. Experience modern luxury in this 3 bedroom/3.5 bathroom condo located just minutes away from the Domain, Q2 Stadium & Gateway Shopping Center. Explore this open floorplan that seamlessly connects living, dining, and kitchen areas, creating the perfect space for hosting and entertaining. This brand new home features a spacious primary suite complete with a walk-in closet and a large en-suite bathroom. Additional highlights include a private backyard, oversized balcony, and an attached two-car garage. Experience the perfect blend of modern design and comfort in an unbeatable location. Contact us today for a tour and make this stunning condo your new home! **** SAMPLE DATA ****",
+      "elevator": null,
+      "exteriorConstruction1": "HardiPlank Type",
+      "exteriorConstruction2": null,
+      "extras": "Built-In Gas Oven, Dishwasher, Disposal, Exhaust Fan, Gas Cooktop, Microwave, Plumbed For Ice Maker, Stainless Steel Appliance(s), Tankless Water Heater",
+      "furnished": null,
+      "garage": null,
+      "heating": "Central, Natural Gas",
+      "numBathrooms": 3,
+      "numBathroomsPlus": null,
+      "numBedrooms": 3,
+      "numBedroomsPlus": null,
+      "numFireplaces": null,
+      "numGarageSpaces": 2,
+      "numParkingSpaces": 2,
+      "numRooms": null,
+      "numRoomsPlus": null,
+      "patio": "Deck",
+      "propertyType": "Residential",
+      "sqft": "2653",
+      "style": "Condominium",
+      "swimmingPool": "None",
+      "yearBuilt": "2024",
+      "landAccessType": null,
+      "landSewer": null,
+      "viewType": "None",
+      "zoningDescription": null,
+      "analyticsClick": null,
+      "flooringType": "Vinyl, Wood",
+      "foundationType": "Slab",
+      "landscapeFeatures": null,
+      "fireProtection": "Fire Alarm, Smoke Detector(s)",
+      "roofMaterial": "Composition, Shingle",
+      "farmType": null,
+      "zoningType": null,
+      "businessType": null,
+      "businessSubType": null,
+      "landDisposition": null,
+      "storageType": null,
+      "constructionStyleSplitLevel": null,
+      "constructionStatus": null,
+      "loadingType": null,
+      "ceilingType": null,
+      "liveStreamEventURL": null,
+      "energuideRating": null,
+      "amperage": null,
+      "sewer": "Public Sewer",
+      "familyRoom": null,
+      "zoning": null,
+      "driveway": null,
+      "leaseTerms": null,
+      "centralAirConditioning": null,
+      "certificationLevel": null,
+      "energyCertification": null,
+      "parkCostMonthly": null,
+      "commonElementsIncluded": null,
+      "greenPropertyInformationStatement": null,
+      "handicappedEquipped": "None",
+      "laundryLevel": null,
+      "balcony": "Deck",
+      "numKitchens": null,
+      "numKitchensPlus": null,
+      "sqftRange": null,
+      "numDrivewaySpaces": null,
+      "HOAFee": "285",
+      "HOAFee2": null,
+      "HOAFee3": null,
+      "waterSource": "Public",
+      "livingAreaMeasurement": null,
+      "waterfront": null,
+      "bathrooms": [],
+      "numBathroomsHalf": null
+    },
+    "lot": {
+      "acres": 0.0963,
+      "depth": null,
+      "irregular": null,
+      "legalDescription": "KRAMER HEIGHTS CONDOMINIUM UNT 19 PLUS 3.85 % INT IN COM AREA",
+      "measurement": null,
+      "width": null,
+      "size": "4194.83",
+      "source": null,
+      "dimensionsSource": null,
+      "dimensions": null,
+      "squareFeet": 4194.83,
+      "features": "Corner Lot, Interior Lot, Private, Trees-Medium (20 Ft - 40 Ft), Trees-Sparse, See Remarks",
+      "taxLot": null
+    },
+    "condominium": {
+      "buildingInsurance": null,
+      "condoCorp": "Kramer Heights Community",
+      "condoCorpNum": null,
+      "exposure": null,
+      "lockerNumber": null,
+      "locker": null,
+      "parkingType": "Attached, Garage, Garage Door Opener, Garage Faces Front",
+      "pets": null,
+      "propertyMgr": null,
+      "stories": null,
+      "fees": {
+        "cableInlc": null,
+        "heatIncl": null,
+        "hydroIncl": null,
+        "maintenance": 285,
+        "parkingIncl": null,
+        "taxesIncl": null,
+        "waterIncl": null
+      },
+      "lockerUnitNumber": null,
+      "ensuiteLaundry": null,
+      "sharesPercentage": null,
+      "lockerLevel": null,
+      "unitNumber": null,
+      "amenities": []
+    },
+    "imageInsights": {
+      "summary": {
+        "quality": {
+          "qualitative": {
+            "features": {
+              "livingRoom": "above average",
+              "kitchen": "excellent",
+              "diningRoom": "above average",
+              "bathroom": "above average",
+              "bedroom": "above average"
+            },
+            "overall": "above average"
+          },
+          "quantitative": {
+            "features": {
+              "livingRoom": 4.534468174,
+              "kitchen": 4.8487362862,
+              "diningRoom": 4.6325135231,
+              "bathroom": 4.5295386314,
+              "bedroom": 4.6213474274
+            },
+            "overall": 4.6213474274
+          }
+        }
+      },
+      "images": [
+        {
+          "image": "sample/IMG-ACT9789317_1.jpg",
+          "classification": {
+            "imageOf": "Kitchen",
+            "prediction": 0.9993374944
+          },
+          "quality": {
+            "qualitative": "above average",
+            "quantitative": 4.5716147423
+          }
+        },
+        {
+          "image": "sample/IMG-ACT9789317_2.jpg",
+          "classification": {
+            "imageOf": "Kitchen",
+            "prediction": 0.9995045662
+          },
+          "quality": {
+            "qualitative": "excellent",
+            "quantitative": 4.8415608406
+          }
+        },
+        {
+          "image": "sample/IMG-ACT9789317_3.jpg",
+          "classification": {
+            "imageOf": "Dining Room",
+            "prediction": 0.9944621921
+          },
+          "quality": {
+            "qualitative": "above average",
+            "quantitative": 4.6325135231
+          }
+        },
+        {
+          "image": "sample/IMG-ACT9789317_4.jpg",
+          "classification": {
+            "imageOf": "Bathroom",
+            "prediction": 0.9975934625
+          },
+          "quality": {
+            "qualitative": "average",
+            "quantitative": 3.8517427444
+          }
+        }
+      ]
+    }
+  },
+  {
+    "mlsNumber": "ACT8505208",
+    "class": "ResidentialProperty",
+    "listPrice": 475000,
+    "listDate": "2026-12-01T00:00:00.000-00:00",
+    "daysOnMarket": 16,
+    "address": {
+      "area": "Travis",
+      "city": "Austin",
+      "country": "US",
+      "district": null,
+      "majorIntersection": null,
+      "neighborhood": "HILL & DALE ADDN",
+      "streetDirection": null,
+      "streetName": "Scottsdale",
+      "streetNumber": "4408",
+      "streetSuffix": "RD",
+      "unitNumber": null,
+      "zip": "78721",
+      "state": "TX",
+      "communityCode": null,
+      "streetDirectionPrefix": null,
+      "addressKey": "4408scottsdaleroadaustin"
+    },
+    "map": {
+      "latitude": 30.285958,
+      "longitude": -97.679123,
+      "point": "POINT (-97.679123 30.285958)"
+    },
+    "images": [
+      "sample/IMG-ACT8505208_0.jpg",
+      "sample/IMG-ACT8505208_1.jpg",
+      "sample/IMG-ACT8505208_2.jpg",
+      "sample/IMG-ACT8505208_3.jpg",
+      "sample/IMG-ACT8505208_4.jpg"
+    ],
+    "details": {
+      "airConditioning": "Central Air",
+      "basement1": null,
+      "basement2": null,
+      "centralVac": null,
+      "den": null,
+      "description": "**** SAMPLE DATA **** Seize the opportunity to own an income producing property in East Austin. Welcome to 4408 Scottsdale in the vibrant city of Austin! \r\nThis charming duplex presents a desirable investment opportunity for those seeking income-producing properties. With two separate units, Unit A and Unit B, both featuring 2 bedrooms, 1 bathroom this duplex offers versatility. The potential for cash flow makes this property an attractive option for investors looking to expand their portfolio or enter the real estate market. Unit B currently has a tenant and Unit A is ready for its next tenant providinga steady stream of income. Located in East Austin, this duplex is conveniently located just under 4 miles from University of Texas, less than 5 miles from downtown and 6 miles from airport. With its location, current lease and potential for more cash flow, this is a real estate opportunity to seize. \r\n\r\n***Please do not disturb tenant. Unit B is the samefloor plan as Unit A. Showings for Unit B can be scheduled with an executed contract.*** **** SAMPLE DATA ****",
+      "elevator": null,
+      "exteriorConstruction1": "Frame",
+      "exteriorConstruction2": null,
+      "extras": "Free-Standing Range, Refrigerator",
+      "furnished": null,
+      "garage": null,
+      "heating": "Central",
+      "numBathrooms": null,
+      "numBathroomsPlus": null,
+      "numBedrooms": null,
+      "numBedroomsPlus": null,
+      "numFireplaces": null,
+      "numGarageSpaces": null,
+      "numParkingSpaces": 2,
+      "numRooms": null,
+      "numRoomsPlus": null,
+      "patio": "Porch",
+      "propertyType": "Residential Income",
+      "sqft": "1600",
+      "style": "Duplex",
+      "swimmingPool": "None",
+      "yearBuilt": "1971",
+      "landAccessType": null,
+      "landSewer": null,
+      "viewType": "None",
+      "zoningDescription": null,
+      "analyticsClick": null,
+      "flooringType": "Tile, Vinyl",
+      "foundationType": "Slab",
+      "landscapeFeatures": null,
+      "fireProtection": "Smoke Detector(s)",
+      "roofMaterial": "Composition",
+      "farmType": null,
+      "zoningType": null,
+      "businessType": null,
+      "businessSubType": null,
+      "landDisposition": null,
+      "storageType": null,
+      "constructionStyleSplitLevel": null,
+      "constructionStatus": null,
+      "loadingType": null,
+      "ceilingType": null,
+      "liveStreamEventURL": null,
+      "energuideRating": null,
+      "amperage": null,
+      "sewer": "Public Sewer",
+      "familyRoom": null,
+      "zoning": null,
+      "driveway": null,
+      "leaseTerms": null,
+      "centralAirConditioning": null,
+      "certificationLevel": null,
+      "energyCertification": null,
+      "parkCostMonthly": null,
+      "commonElementsIncluded": null,
+      "greenPropertyInformationStatement": null,
+      "handicappedEquipped": "None",
+      "laundryLevel": null,
+      "numKitchens": null,
+      "numKitchensPlus": null,
+      "sqftRange": null,
+      "numDrivewaySpaces": null,
+      "HOAFee": null,
+      "HOAFee2": null,
+      "HOAFee3": null,
+      "waterSource": "Public",
+      "livingAreaMeasurement": null,
+      "waterfront": null,
+      "bathrooms": [],
+      "numBathroomsHalf": null
+    },
+    "lot": {
+      "acres": 0.163,
+      "depth": null,
+      "irregular": null,
+      "legalDescription": "LOT 19 BLK HILL & DAL ADDN",
+      "measurement": null,
+      "width": null,
+      "size": "7100.28",
+      "source": null,
+      "dimensionsSource": null,
+      "dimensions": null,
+      "squareFeet": 7100.28,
+      "features": "Trees-Large (Over 40 Ft)",
+      "taxLot": null
+    },
+    "imageInsights": {
+      "summary": {
+        "quality": {
+          "qualitative": {
+            "features": {
+              "backOfStructure": "below average",
+              "kitchen": "above average",
+              "bedroom": "average",
+              "bathroom": "average"
+            },
+            "overall": "average"
+          },
+          "quantitative": {
+            "features": {
+              "backOfStructure": 2.4468152523,
+              "kitchen": 4.223608017,
+              "bedroom": 3.8163638115,
+              "bathroom": 3.4241528511
+            },
+            "overall": 3.6202583313
+          }
+        }
+      },
+      "images": [
+        {
+          "image": "sample/IMG-ACT8505208_3.jpg",
+          "classification": {
+            "imageOf": "Back of Structure",
+            "prediction": 0.9691897035
+          },
+          "quality": {
+            "qualitative": "below average",
+            "quantitative": 2.4468152523
+          }
+        }
+      ]
+    }
+  }
+]
