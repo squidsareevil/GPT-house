@@ -235,8 +235,7 @@ textarea::placeholder, input::placeholder { color: var(--text-3); }
   overflow: hidden; transition: box-shadow 0.15s, border-color 0.15s, opacity 0.15s;
 }
 .tile:hover { box-shadow: var(--shadow); }
-.tile__open { flex: 1; cursor: pointer; outline: none; display: flex; flex-direction: column; }
-.tile__open:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.tile__open { flex: 1; cursor: pointer; display: flex; flex-direction: column; }
 .tile--liked { border-color: var(--like); box-shadow: 0 0 0 1px var(--like); }
 .tile--passed .tile__open { opacity: 0.55; }
 .tile--skeleton { min-height: 300px; background: linear-gradient(100deg, var(--surface-2) 40%, var(--surface-3) 50%, var(--surface-2) 60%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; border: 0; }
@@ -246,7 +245,12 @@ textarea::placeholder, input::placeholder { color: var(--text-3); }
 .tile__body { padding: 10px 12px 4px; display: flex; flex-direction: column; gap: 2px; flex: 1; }
 .tile__price { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
 .tile__spec { font-weight: 500; }
-.tile__addr { color: var(--text); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile__addr {
+  color: var(--text); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: none; border: 0; padding: 0; text-align: left; max-width: 100%;
+}
+.tile__addr:hover { text-decoration: underline; }
+.tile__extra { padding: 0 12px; }
 .tile__place { color: var(--text-2); font-size: 13px; }
 .tile__why { font-size: 13px; color: var(--text-2); margin-top: 6px; }
 .tile__why::before { content: "Why this one: "; font-weight: 600; color: var(--text); }

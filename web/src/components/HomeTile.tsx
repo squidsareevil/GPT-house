@@ -1,6 +1,7 @@
 /**
  * One home: photos, price and facts, the Close match / Stretch tag, "Why this one",
- * and check / cross. The whole tile opens the details view.
+ * and check / cross. Clicking the tile opens details; for keyboard and screen readers
+ * the address is the real button, so no control is nested inside another.
  */
 import type { HomeCard } from "../contract";
 import { money, placeLine, specLine } from "../format";
@@ -14,11 +15,13 @@ interface Props {
   round?: number;
   /** Batch tiles show the slot tag and reason; list tiles show a badge. */
   variant: "batch" | "list" | "saved";
+  /** Batch already sent to the model: ratings are read-only on this card. */
+  locked?: boolean;
   onOpen(home: HomeCard): void;
   children?: preact.ComponentChildren;
 }
 
-export function HomeTile({ home, round, variant, onOpen, children }: Props) {
+export function HomeTile({ home, round, variant, locked = false, onOpen, children }: Props) {
   const r = useRatings();
   const rating = r.ratingOf(home);
   const editing = r.editing?.id === home.listing_id;
@@ -29,16 +32,8 @@ export function HomeTile({ home, round, variant, onOpen, children }: Props) {
       class={`tile tile--${state} ${editing ? "tile--editing" : ""}`}
       aria-label={`${home.address}, ${money(home.price)}`}
     >
-      <div
-        class="tile__open"
-        role="button"
-        tabIndex={0}
-        aria-label={`Open details for ${home.address}`}
-        onClick={() => onOpen(home)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") onOpen(home);
-        }}
-      >
+      {/* Mouse shortcut only; keyboard users get the address button below. */}
+      <div class="tile__open" onClick={() => onOpen(home)}>
         <div class="tile__media">
           <PhotoCarousel photos={home.photos} alt={home.address} />
           <Tag home={home} variant={variant} state={state} />
@@ -46,7 +41,16 @@ export function HomeTile({ home, round, variant, onOpen, children }: Props) {
         <div class="tile__body">
           <div class="tile__price">{money(home.price)}</div>
           <div class="tile__spec">{specLine(home)}</div>
-          <div class="tile__addr">{home.address}</div>
+          <button
+            type="button"
+            class="tile__addr"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen(home);
+            }}
+          >
+            {home.address}
+          </button>
           <div class="tile__place">{placeLine(home)}</div>
           {variant === "batch" && home.slot === "stretch" && home.stretch_reason && (
             <p class="tile__stretch">{home.stretch_reason}</p>
@@ -58,19 +62,18 @@ export function HomeTile({ home, round, variant, onOpen, children }: Props) {
           {variant === "list" && home.matches_preferences === false && (
             <p class="tile__muted">Outside what you've told me you like</p>
           )}
-          {children}
         </div>
       </div>
-      <VerdictButtons home={home} round={round} />
+      {children && <div class="tile__extra">{children}</div>}
+      <VerdictButtons home={home} round={round} locked={locked} />
       {editing && <FeedbackPanel home={home} />}
     </article>
   );
 }
 
-export function VerdictButtons({ home, round }: { home: HomeCard; round?: number }) {
+export function VerdictButtons({ home, round, locked = false }: { home: HomeCard; round?: number; locked?: boolean }) {
   const r = useRatings();
   const verdict = r.ratingOf(home)?.verdict ?? null;
-  const locked = r.isLocked(home);
   return (
     <div class="verdict" role="group" aria-label="Rate this home">
       <button

@@ -18,12 +18,13 @@ export function FeedbackPanel({ home }: { home: HomeCard }) {
   // Fresh panel per verdict.
   useEffect(() => {
     setChips([]);
+    setNote("");
     root.current?.querySelector<HTMLButtonElement>(".chip")?.focus({ preventScroll: true });
   }, [verdict]);
 
   const toggle = (c: string) => setChips((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]));
-  const done = () => void r.finish(home, chips, note);
-  const skip = () => void r.finish(home, [], "");
+  const done = () => r.finish(home, chips, note);
+  const skip = () => r.close();
 
   return (
     <div

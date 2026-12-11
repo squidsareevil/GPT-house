@@ -1,9 +1,11 @@
 /**
  * Ratings: the check/cross state shared by every screen (batch tiles, list, saved, details).
  *
- * A tap shows the verdict right away and opens the feedback panel on that home. Done or Skip
- * sends one record_feedback call; the verdict counts either way. Tapping the same verdict again
- * clears it. The server's answer carries the updated learned strip, which App stores.
+ * A tap saves the verdict at once (record_feedback, no chips), so it counts even if the user
+ * never touches the feedback panel. Done sends it again with the chips and note; re-rating
+ * replaces that home's earlier chip rules on the server, so the second call is safe. Skip just
+ * closes the panel. Tapping the same verdict again clears it. Every server answer carries the
+ * updated learned strip, which App stores.
  */
 import { createContext } from "preact";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -29,9 +31,11 @@ export interface RatingApi {
   editing: Editing | null;
   chipOptions: { like: string[]; pass: string[] };
   tap(h: HomeCard, verdict: Verdict, round?: number): void;
-  finish(h: HomeCard, chips: string[], note: string): Promise<void>;
-  remove(h: HomeCard): Promise<void>;
-  isLocked(h: HomeCard): boolean;
+  /** Done: send chips and note. Empty chips and note just close the panel. */
+  finish(h: HomeCard, chips: string[], note: string): void;
+  /** Skip: close the panel; the verdict was already saved on tap. */
+  close(): void;
+  remove(h: HomeCard): void;
 }
 
 const Ctx = createContext<RatingApi | null>(null);
@@ -46,8 +50,6 @@ export function useRatings(): RatingApi {
 interface Options {
   initial: RatingMap;
   chipOptions: { like: string[]; pass: string[] };
-  /** Homes whose round was already sent to the model; their buttons are read-only. */
-  lockedIds: Set<string>;
   onChange(map: RatingMap): void;
   onServerState(s: StateUpdate): void;
   onError(message: string): void;
@@ -55,9 +57,12 @@ interface Options {
 
 export function useRatingApi(o: Options): RatingApi {
   const [map, setMap] = useState<RatingMap>(o.initial);
-  const [editing, setEditing] = useState<(Editing & { home: HomeCard; round?: number; before: LocalRating | null }) | null>(null);
+  const [editing, setEditing] = useState<(Editing & { round?: number }) | null>(null);
+  // Answers can arrive out of order; only the newest one updates the learned strip.
+  const seq = useRef(0);
+  // Calls for one home go out in order, so a tap's save can't land after the chips that follow it.
+  const chains = useRef(new Map<string, Promise<unknown>>());
 
-  // Persist after every change (App writes it to widgetState).
   const first = useRef(true);
   useEffect(() => {
     if (first.current) first.current = false;
@@ -70,68 +75,64 @@ export function useRatingApi(o: Options): RatingApi {
       return h.rating ? { verdict: h.rating, chips: h.chips, note: h.note } : null;
     };
     const write = (id: string, r: LocalRating | null) => setMap((m) => ({ ...m, [id]: r }));
-    const send = async (h: HomeCard, verdict: Verdict | "clear", chips: string[], note: string | null, round?: number) => {
-      const update = await callTool<StateUpdate>("record_feedback", {
+
+    /** Show `next` now, send it, and put `before` back if the server refuses. */
+    const save = (h: HomeCard, next: LocalRating | null, before: LocalRating | null, round?: number) => {
+      write(h.listing_id, next);
+      const mine = ++seq.current;
+      const args = {
         listing_id: h.listing_id,
-        verdict,
-        chips,
-        ...(note ? { note } : {}),
+        verdict: next ? next.verdict : "clear",
+        chips: next?.chips ?? [],
+        ...(next?.note ? { note: next.note } : {}),
         ...(round ? { round } : {}),
-      });
-      o.onServerState(update);
+      };
+      const prev = chains.current.get(h.listing_id) ?? Promise.resolve();
+      const call = prev.catch(() => undefined).then(() => callTool<StateUpdate>("record_feedback", args));
+      chains.current.set(h.listing_id, call);
+      call
+        .then((update) => {
+          if (mine === seq.current) o.onServerState(update);
+        })
+        .catch((e) => {
+          write(h.listing_id, before);
+          o.onError(String((e as Error).message ?? e));
+        });
     };
 
     return {
       ratingOf,
       editing,
       chipOptions: o.chipOptions,
-      isLocked: (h) => o.lockedIds.has(h.listing_id),
 
       tap(h, verdict, round) {
         const current = ratingOf(h);
-        if (current?.verdict === verdict && editing?.id !== h.listing_id) {
-          // Same verdict again: clear it.
-          write(h.listing_id, null);
-          send(h, "clear", [], null).catch((e) => {
-            write(h.listing_id, current);
-            o.onError(String(e.message ?? e));
-          });
+        if (current?.verdict === verdict) {
+          // Same verdict again: undo it.
+          setEditing(null);
+          save(h, null, current);
           return;
         }
-        if (editing && editing.id !== h.listing_id) {
-          // Moving on from another home's open panel counts as Skip there.
-          const prev = editing;
-          send(prev.home, prev.verdict, [], null, prev.round).catch((e) => o.onError(String(e.message ?? e)));
-        }
-        write(h.listing_id, { verdict, chips: [], note: null });
-        const before = editing?.id === h.listing_id ? editing.before : current;
-        setEditing({ id: h.listing_id, home: h, verdict, round, before });
+        save(h, { verdict, chips: [], note: null }, current, round);
+        setEditing({ id: h.listing_id, verdict, round });
       },
 
-      async finish(h, chips, note) {
+      finish(h, chips, note) {
         if (!editing || editing.id !== h.listing_id) return;
-        const { verdict, round, before } = editing;
-        const r: LocalRating = { verdict, chips, note: note.trim() || null };
-        write(h.listing_id, r);
         setEditing(null);
-        try {
-          await send(h, verdict, chips, r.note, round);
-        } catch (e) {
-          write(h.listing_id, before);
-          o.onError(String((e as Error).message ?? e));
-        }
+        const text = note.trim() || null;
+        if (!chips.length && !text) return;
+        save(h, { verdict: editing.verdict, chips, note: text }, ratingOf(h), editing.round);
       },
 
-      async remove(h) {
-        const before = ratingOf(h);
-        write(h.listing_id, null);
-        try {
-          await send(h, "clear", [], null);
-        } catch (e) {
-          write(h.listing_id, before);
-          o.onError(String((e as Error).message ?? e));
-        }
+      close() {
+        setEditing(null);
+      },
+
+      remove(h) {
+        if (editing?.id === h.listing_id) setEditing(null);
+        save(h, null, ratingOf(h));
       },
     };
-  }, [map, editing, o.chipOptions, o.lockedIds]);
+  }, [map, editing, o.chipOptions]);
 }

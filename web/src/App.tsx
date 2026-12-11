@@ -33,12 +33,20 @@ interface Persisted {
   ratings: RatingMap;
   /** This round's feedback went to the model. */
   sent: boolean;
+  /** Latest learned strip and criteria, so a reload doesn't show an older strip. */
+  meta: Common | null;
 }
 
-type Screen = { kind: "form"; editing: boolean } | { kind: "batch" } | { kind: "browse"; tab: Tab } | { kind: "error"; message: string };
+type Screen = { kind: "form"; editing: boolean; from?: Tab } | { kind: "batch" } | { kind: "browse"; tab: Tab } | { kind: "error"; message: string };
 
 export function App() {
-  const output = useHostGlobal("toolOutput") ?? null;
+  const live = useHostGlobal("toolOutput") ?? null;
+  // A card belongs to one tool call. Keep the first output it gets and ignore later changes,
+  // so a host that also mirrors widget-initiated calls into toolOutput can't reset the screen.
+  const [output, setOutput] = useState<ToolOutput | null>(live);
+  useEffect(() => {
+    if (!output && live) setOutput(live);
+  }, [live]);
   const theme = useHostGlobal("theme") ?? "light";
   const displayMode = useHostGlobal("displayMode") ?? "inline";
 
@@ -48,8 +56,7 @@ export function App() {
   useIntrinsicHeight();
 
   if (!output) return <Loading />;
-  // Re-mount when ChatGPT hands this card a different tool result.
-  return <Card key={keyOf(output)} output={output} fullscreen={displayMode === "fullscreen"} />;
+  return <Card output={output} fullscreen={displayMode === "fullscreen"} />;
 }
 
 function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean }) {
@@ -59,7 +66,7 @@ function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean 
   const [screen, setScreen] = useState<Screen>(initial.screen);
   const [form, setForm] = useState<FormOutput | null>(initial.form);
   const [batch, setBatch] = useState<BatchOutput | null>(initial.batch);
-  const [meta, setMeta] = useState<Common | null>(initial.meta);
+  const [meta, setMetaState] = useState<Common | null>(initial.meta);
   const [sent, setSent] = useState(persisted.sent);
   const [details, setDetails] = useState<HomeCard | null>(null);
   const [busy, setBusy] = useState<Set<string>>(new Set());
@@ -74,17 +81,19 @@ function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean 
     state.current = { ...state.current, ...patch };
     host.setWidgetState(state.current);
   };
+  const setMeta = (m: Common) => {
+    setMetaState(m);
+    persist({ meta: slimMeta(m) });
+  };
 
   const showError = (message: string) => {
     setToast(message);
     setTimeout(() => setToast((t) => (t === message ? null : t)), 4000);
   };
 
-  const lockedIds = useMemo(() => new Set(sent && batch ? batch.homes.map((h) => h.listing_id) : []), [sent, batch]);
   const ratings = useRatingApi({
     initial: persisted.ratings,
     chipOptions: meta?.chip_options ?? { like: [], pass: [] },
-    lockedIds,
     onChange: (map) => persist({ ratings: map }),
     onServerState: (s: StateUpdate) => setMeta(s),
     onError: showError,
@@ -94,6 +103,14 @@ function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean 
   useEffect(() => {
     if (initial.screen.kind === "browse" && !fullscreen) void host.requestDisplayMode("fullscreen");
   }, []);
+
+  // If the user leaves fullscreen with ChatGPT's own controls, go back to this card's round.
+  useEffect(() => {
+    if (!fullscreen && screen.kind === "browse" && batch) {
+      setDetails(null);
+      setScreen({ kind: "batch" });
+    }
+  }, [fullscreen]);
 
   // Fullscreen follows the screen: browse wants room, everything else is inline.
   const goBrowse = (tab: Tab) => {
@@ -158,6 +175,7 @@ function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean 
 
   const nextBatch = async () => {
     if (!batch) return;
+    ratings.close();
     setSending(true);
     try {
       await host.sendFollowUp(roundMessage(batch, ratings.ratingOf));
@@ -204,7 +222,7 @@ function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean 
         submitting={submitting}
         submitLabel={screen.editing ? "Update search" : "Find homes"}
         onSubmit={screen.editing ? updateCriteria : startSearch}
-        onCancel={screen.editing ? () => setScreen({ kind: "browse", tab: "list" }) : undefined}
+        onCancel={screen.editing ? () => setScreen({ kind: "browse", tab: screen.from ?? "list" }) : undefined}
       />
     );
   } else if (screen.kind === "batch" && batch && meta) {
@@ -236,7 +254,7 @@ function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean 
         onRemoveRule={removeRule}
         onEditCriteria={() => {
           setFormError(null);
-          setScreen({ kind: "form", editing: true });
+          setScreen({ kind: "form", editing: true, from: screen.tab });
         }}
         onBackToRounds={goRounds}
         onOpenHome={setDetails}
@@ -276,47 +294,64 @@ function Loading() {
   );
 }
 
-function keyOf(o: ToolOutput): string {
-  if (isError(o)) return `error:${o.error}`;
-  if (o.view === "details") return `details:${o.home.listing_id}`;
-  return `${o.view}:${o.search_id}:${o.round}`;
-}
-
 function loadPersisted(): Persisted {
   const s = host.initialWidgetState<Persisted>();
-  return s?.v === 1 ? s : { v: 1, batch: null, ratings: {}, sent: false };
+  return s?.v === 1 ? { ...s, meta: s.meta ?? null } : { v: 1, batch: null, ratings: {}, sent: false, meta: null };
 }
 
-function initialState(output: ToolOutput, persisted: Persisted) {
-  const base = { form: null as FormOutput | null, batch: null as BatchOutput | null, meta: null as Common | null, formError: null as string | null, persistBatch: persisted.batch };
+interface InitialState {
+  screen: Screen;
+  form: FormOutput | null;
+  batch: BatchOutput | null;
+  meta: Common | null;
+  formError: string | null;
+  /** Batch to keep in widgetState (only a form that flipped to batch 1 needs it). */
+  persistBatch: BatchOutput | null;
+}
+
+function initialState(output: ToolOutput, persisted: Persisted): InitialState {
   const version = "contract_version" in output ? output.contract_version : null;
   if (version && Number(version.split(".")[0]) !== SUPPORTED_MAJOR) {
     console.warn(`[home-finder] tool contract ${version}, widget supports ${SUPPORTED_MAJOR}.x`);
   }
+  const s: InitialState = { screen: { kind: "batch" }, form: null, batch: null, meta: null, formError: null, persistBatch: persisted.batch };
 
   if (isError(output)) {
     // start_search errors come back as the form (with its fields) plus `error`.
-    if (output.view === "form") {
-      return { ...base, screen: { kind: "form", editing: false } as Screen, form: output as unknown as FormOutput, formError: output.error };
-    }
-    return { ...base, screen: { kind: "error", message: output.error } as Screen };
+    if (output.view !== "form") return { ...s, screen: { kind: "error", message: output.error } };
+    return { ...s, screen: { kind: "form", editing: false }, form: output as unknown as FormOutput, formError: output.error };
   }
+
   switch (output.view) {
     case "form":
-      // A form that already flipped to batch 1 comes back as that batch after a reload.
       if (persisted.batch) {
-        return { ...base, screen: { kind: "batch" } as Screen, form: output, batch: persisted.batch, meta: persisted.batch as Common };
+        // A form that already flipped to batch 1 comes back as that batch after a reload.
+        s.form = output;
+        s.batch = persisted.batch;
+        s.meta = persisted.batch;
+      } else {
+        Object.assign(s, { screen: { kind: "form", editing: false }, form: output, meta: output, formError: output.error ?? null });
       }
-      return { ...base, screen: { kind: "form", editing: false } as Screen, form: output, meta: output, formError: output.error ?? null };
+      break;
     case "batch":
-      return { ...base, screen: { kind: "batch" } as Screen, batch: output, meta: output };
+      Object.assign(s, { batch: output, meta: output });
+      break;
     case "list":
-      return { ...base, screen: { kind: "browse", tab: "list" } as Screen, meta: output };
     case "saved":
-      return { ...base, screen: { kind: "browse", tab: "saved" } as Screen, meta: output };
+      Object.assign(s, { screen: { kind: "browse", tab: output.view }, meta: output });
+      break;
     default:
-      return { ...base, screen: { kind: "error", message: "Ask me about this home in chat." } as Screen };
+      return { ...s, screen: { kind: "error", message: "Ask me about this home in chat." } };
   }
+  // The learned strip may have moved on since this card's tool result; prefer the saved copy.
+  if (persisted.meta && s.meta) s.meta = persisted.meta;
+  return s;
+}
+
+/** The learned strip, criteria and counts: everything but the homes. */
+function slimMeta(m: Common): Common {
+  const { contract_version, view, search_id, round, criteria, learned, pills, learned_summary, saved_count, chip_options } = m;
+  return { contract_version, view, search_id, round, criteria, learned, pills, learned_summary, saved_count, chip_options };
 }
 
 /** widgetState is meant to stay small: keep only what the batch card renders. */

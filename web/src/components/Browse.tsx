@@ -3,7 +3,7 @@
  * classic Zillow-style list) and Saved homes. The ChatGPT composer stays on top, so the
  * user can keep asking things while browsing.
  */
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Common, HomeCard, ListOutput, Rule, SavedOutput, Sort } from "../contract";
 import { criteriaLines } from "../format";
 import { callTool } from "../host";
@@ -120,27 +120,33 @@ function ListPane({ initial, onServerState, onOpenHome }: { initial: ListOutput 
   const [meta, setMeta] = useState({ total: initial?.total ?? 0, has_more: initial?.has_more ?? true });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Only the newest request may write; a late "Load more" from an old sort is dropped.
+  const latest = useRef(0);
 
   const load = async (nextSort: Sort, nextPage: number) => {
+    const mine = ++latest.current;
     setLoading(true);
     setError(null);
     try {
       const out = await callTool<ListOutput>("show_list", { sort: nextSort, page: nextPage });
+      if (mine !== latest.current) return;
       setHomes((hs) => (nextPage === 1 ? out.homes : [...hs, ...out.homes]));
       setPage(out.page);
       setMeta({ total: out.total, has_more: out.has_more });
       onServerState(out);
     } catch (e) {
-      setError(String((e as Error).message ?? e));
+      if (mine === latest.current) setError(String((e as Error).message ?? e));
     } finally {
-      setLoading(false);
+      if (mine === latest.current) setLoading(false);
     }
   };
 
-  // Fetch page 1 unless the model already did, and again on every sort change.
+  // Fetch page 1 unless the model already did (first run only), and again on every sort change.
+  const firstRun = useRef(true);
   useEffect(() => {
-    if (initial && initial.sort === sort && page >= 1) return;
-    void load(sort, 1);
+    const reuse = firstRun.current && initial;
+    firstRun.current = false;
+    if (!reuse) void load(sort, 1);
   }, [sort]);
 
   return (
@@ -206,14 +212,7 @@ function SavedPane({ initial, onServerState, onOpenHome }: { initial: SavedOutpu
                 {h.rated_round ? <strong>Round {h.rated_round}: </strong> : null}
                 {[rating.chips.join(", "), rating.note ? `"${rating.note}"` : ""].filter(Boolean).join(". ") || <span class="muted">No notes</span>}
               </p>
-              <button
-                type="button"
-                class="link link--danger"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void r.remove(h);
-                }}
-              >
+              <button type="button" class="link link--danger" onClick={() => r.remove(h)}>
                 Remove
               </button>
             </HomeTile>
