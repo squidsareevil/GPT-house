@@ -49,6 +49,18 @@ After changing tool names, descriptions or schemas, restart the server, open the
 
 Free ngrok URLs change on every restart, so update the plugin's Server URL and `PUBLIC_HOST` when it does.
 
+### If ChatGPT says "Couldn't open …"
+
+1. Watch the `npm start` terminal. Every request ChatGPT makes prints a line such as
+   `[mcp] resources/read ui://widget/home-finder.html -> 200 (4 ms, 65 KB)`. No lines at all means
+   ChatGPT isn't reaching this server.
+2. Open ngrok's inspector at http://localhost:4040 to see each request and response. Check that the
+   plugin's Server URL matches the current ngrok URL (it changes on every ngrok restart).
+3. `curl localhost:3000/health` should say `"widget": "built"`.
+4. In ChatGPT, open the plugin and select **Refresh**, then start a new chat (old chats keep the old widget).
+5. Still failing: open the browser's DevTools on chatgpt.com. The Console shows widget errors (pick the
+   sandbox iframe in the context menu) and the Network tab shows a failed template fetch.
+
 ### Try the widget without ChatGPT
 
 ```bash
