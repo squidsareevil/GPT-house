@@ -12,7 +12,8 @@ Data comes from the Repliers free Preview API: monthly sample listings adapted f
 ## Run it locally with ChatGPT
 
 Requirements: Node 20+, a Repliers API key (free Preview plan), ngrok (or cloudflared), and a ChatGPT
-account with developer mode.
+account. There is no developer mode toggle to turn on: custom MCP servers are added from Plugins
+(this worked on a Free account in December 2026).
 
 ```bash
 npm install
@@ -31,25 +32,30 @@ ngrok http 3000               # e.g. https://abc123.ngrok-free.app
 Put that host (without `https://`) in `.env` as `PUBLIC_HOST=abc123.ngrok-free.app` and restart `npm start`,
 so the widget's domain metadata points at it. Then in ChatGPT:
 
-1. Turn on developer mode in ChatGPT's settings (under Apps, in the advanced settings).
-2. Go to Plugins (chatgpt.com/plugins), select **+**, then **Add custom MCP server**.
-3. Name it "Austin home finder". Under Connection, enter `https://abc123.ngrok-free.app/mcp` as the Server URL.
-4. Choose **No authentication**, accept the warning, and select **Create as a plugin**. You should see 8 tools.
-5. In a new chat, type `@Austin home finder` (or just ask "help me find a house in Austin, 3 beds under 600k").
+1. Go to Plugins (chatgpt.com/plugins), select **+**, then **Add custom MCP server**.
+2. Name it "Austin home finder". Under Connection, enter `https://abc123.ngrok-free.app/mcp` as the Server URL.
+3. Choose **No authentication**, accept the warning, and select **Create as a plugin**. You should see 8 tools.
+4. In a new chat, type `$` and pick the plugin, then ask, e.g. "help me find a house in Austin, 3 beds under 600k".
 
 Then try the flow: fill in the form and tap **Find homes**, rate homes with ✓ / ✕ (add chips or a note,
 or Skip), tap **Show me a new batch**, open a tile for details, and try **Just give me the full list**
 for the fullscreen list and saved homes. You can also type things like "actually I don't care about a
 yard" or "show my saved homes" at any time.
 
-After changing tool names, descriptions or schemas, restart the server, open the plugin and select
-**Refresh**, then start a new chat. ChatGPT caches the widget HTML too: after a widget change, restart
-`npm start` (it rebuilds), select **Refresh**, and start a new chat. ChatGPT's menu names move around; if these differ, follow
+After changing tool names, descriptions or schemas, restart the server, then in ChatGPT go to
+Settings > Plugins, open the plugin, select **Refresh tools**, and start a new chat. ChatGPT caches the
+widget HTML too: after a widget change, restart `npm start` (it rebuilds), select **Refresh tools**, and
+start a new chat. ChatGPT's menu names move around; if these differ, follow
 [Connect from ChatGPT](https://developers.openai.com/apps-sdk/deploy/connect-chatgpt).
 
 Free ngrok URLs change on every restart, so update the plugin's Server URL and `PUBLIC_HOST` when it does.
 
 ### If ChatGPT says "Couldn't open …"
+
+Hover the ⓘ next to the error in the widget panel to see ChatGPT's reason. "This app timed out" with
+"didn't finish initializing within 5 seconds" means the widget never completed the MCP Apps handshake
+(`ui/initialize`, then `ui/notifications/initialized`). `web/src/host.ts` does that on load, so if you
+see it, ChatGPT is still serving an older widget: select **Refresh tools** and start a new chat.
 
 1. Watch the `npm start` terminal. Every request ChatGPT makes prints a line such as
    `[mcp] resources/read ui://widget/home-finder.html -> 200 (4 ms, 65 KB)`. No lines at all means
@@ -57,7 +63,7 @@ Free ngrok URLs change on every restart, so update the plugin's Server URL and `
 2. Open ngrok's inspector at http://localhost:4040 to see each request and response. Check that the
    plugin's Server URL matches the current ngrok URL (it changes on every ngrok restart).
 3. `curl localhost:3000/health` should say `"widget": "built"`.
-4. In ChatGPT, open the plugin and select **Refresh**, then start a new chat (old chats keep the old widget).
+4. In ChatGPT, go to Settings > Plugins, open the plugin and select **Refresh tools**, then start a new chat (old chats keep the old widget).
 5. Still failing: open the browser's DevTools on chatgpt.com. The Console shows widget errors (pick the
    sandbox iframe in the context menu) and the Network tab shows a failed template fetch.
 
