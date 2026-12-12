@@ -1,9 +1,9 @@
 /**
- * Widget-side types for the tool contract (docs/tool-contract.md, v1.x).
+ * Widget-side types for the tool contract (docs/tool-contract.md, v2.x).
  * The server is the source of truth; these mirror what the widget reads.
  */
 
-export const SUPPORTED_MAJOR = 1;
+export const SUPPORTED_MAJOR = 2;
 
 export type RegionId = "central" | "north" | "east" | "south" | "west";
 export type HomeType = "house" | "townhome" | "condo";
@@ -21,23 +21,36 @@ export interface Criteria {
   notes?: string | null;
 }
 
-export interface Rule {
-  id: string;
+export type Strength = "slight" | "strong" | "very strong";
+
+/** One learned soft preference. Never filters a home out; it shifts the ranking. */
+export interface Weight {
+  /** Feature id or "neighborhood:<Name>"; pass to update_preferences.reset. */
+  feature: string;
+  /** "Kitchen quality", "Mueller". */
   label: string;
-  attribute: string;
-  op: string;
-  value?: number | string | null;
-  source: "chip" | "text" | "user";
-  chip?: string | null;
-  from_listing_id?: string | null;
-  created_at: number;
+  /** -3..3 */
+  weight: number;
+  direction: "more" | "less";
+  strength: Strength;
+  /** Newest first, up to 3. */
+  reasons: string[];
 }
 
 export interface Pill {
+  /** Feature id, pass to update_preferences.reset. */
   id: string;
+  /** "+ Updated kitchens" / "− Older homes". */
   label: string;
-  kind: "rule" | "note";
-  tone: Verdict | null;
+  weight: number;
+  strength: Strength;
+}
+
+export interface TopFactor {
+  feature: string;
+  /** "built 2016" */
+  label: string;
+  contribution: number;
 }
 
 export interface Photo {
@@ -45,7 +58,7 @@ export interface Photo {
   room: string | null;
 }
 
-export type QualityKey = "kitchen" | "bathroom" | "living" | "exterior" | "overall";
+export type QualityKey = "kitchen" | "bathroom" | "bedroom" | "living" | "dining" | "exterior" | "overall";
 
 export interface HomeCard {
   listing_id: string;
@@ -69,19 +82,26 @@ export interface HomeCard {
   slot: "close" | "stretch" | null;
   stretch_reason: string | null;
   why: string | null;
+  /** Up to 3, best first. */
+  top_factors: TopFactor[];
+  /** Never in batches; badged in the list. */
+  under_contract: boolean;
   rating: Verdict | null;
   chips: string[];
   note: string | null;
   rated_round: number | null;
   badge: "saved" | "passed" | "seen" | null;
   /** List view only. */
-  matches_preferences?: boolean;
   score?: number;
 }
 
 export interface HomeDetails extends HomeCard {
   property_type_label: string | null;
   facts: Record<string, string | number | boolean | null>;
+  /** Raw scoring attributes (flags, half baths, stories...). */
+  attrs?: Record<string, unknown>;
+  /** Standardized 0..1 feature values; missing = unknown. */
+  features?: Record<string, number>;
 }
 
 /** Fields every view except `details` carries. */
@@ -91,7 +111,7 @@ export interface Common {
   search_id: string | null;
   round: number;
   criteria: Criteria;
-  learned: Rule[];
+  learned: Weight[];
   pills: Pill[];
   learned_summary: string;
   saved_count: number;
@@ -119,6 +139,8 @@ export interface BatchOutput extends Common {
   running_low: boolean;
   low_pool_message: string | null;
   notes: string | null;
+  /** start_search with defer_batch: no homes yet, batch 1 comes from next_batch. */
+  waiting_for_model?: true;
 }
 
 export interface ListOutput extends Common {

@@ -2,7 +2,7 @@
  * Hard criteria and the stretch margin. Home type is strict (never bent).
  */
 import { HOME_TYPES, REGION_IDS, type Criteria, type Listing, type ListingQuery, type RegionId } from "../types.js";
-import { fmtBaths, fmtMoney } from "./features.js";
+import { fmtBaths, fmtMoney } from "./format.js";
 import { REGION_NAMES, REGION_NEIGHBORS, regionsWithNeighbors } from "./regionAdjacency.js";
 
 /** Price may be over max (or under min) by at most this fraction for a stretch home. */

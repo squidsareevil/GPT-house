@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from "preact/hooks";
 import type { DetailsOutput, HomeCard, HomeDetails, QualityKey } from "../contract";
-import { HOME_TYPE_LABEL, int, money, moneyFull, placeLine, qualityWord, specLine } from "../format";
+import { HOME_TYPE_LABEL, int, money, moneyFull, placeLine, QUALITY_WORDS, qualityLevel, qualityWord, specLine } from "../format";
 import { callTool } from "../host";
 import { useRatings } from "../ratings";
 import { FeedbackPanel } from "./FeedbackPanel";
@@ -15,7 +15,9 @@ import { PhotoCarousel } from "./PhotoCarousel";
 const QUALITY: [QualityKey, string][] = [
   ["kitchen", "Kitchen"],
   ["bathroom", "Bathrooms"],
+  ["bedroom", "Bedrooms"],
   ["living", "Living areas"],
+  ["dining", "Dining"],
   ["exterior", "Exterior"],
   ["overall", "Overall"],
 ];
@@ -43,6 +45,8 @@ export function Details({ home, round, backLabel, onBack }: Props) {
   }, [home.listing_id]);
 
   const h: HomeCard = { ...home, ...(full ?? {}), slot: home.slot, stretch_reason: home.stretch_reason, why: home.why };
+  // The card's factors were scored for this round; details may carry none.
+  const factors = (home.top_factors?.length ? home.top_factors : full?.top_factors) ?? [];
   const facts = full ? factRows(full) : [];
 
   return (
@@ -55,12 +59,22 @@ export function Details({ home, round, backLabel, onBack }: Props) {
 
       <div class="details__grid">
         <div>
-          <div class="details__price">{moneyFull(h.price)}</div>
+          <div class="details__price">
+            {moneyFull(h.price)}
+            {h.under_contract && <span class="badge badge--contract">Under contract</span>}
+          </div>
           <div class="details__spec">{specLine(h)}</div>
           <h2 class="details__addr">{h.address}</h2>
           <div class="muted">{placeLine(h)}</div>
           {h.stretch_reason && <p class="tile__stretch">{h.stretch_reason}</p>}
           {h.why && <p class="tile__why">{h.why}</p>}
+          {factors.length > 0 && (
+            <ul class="factors" aria-label="What lifts it for you">
+              {factors.map((f) => (
+                <li key={f.feature}>{f.label}</li>
+              ))}
+            </ul>
+          )}
         </div>
         <div class="details__rate">
           <VerdictButtons home={h} round={round} />
@@ -69,15 +83,17 @@ export function Details({ home, round, backLabel, onBack }: Props) {
       </div>
 
       <section class="details__section">
-        <h3>How the photos rate</h3>
+        <h3>Our analysis</h3>
         <ul class="quality">
           {QUALITY.map(([k, label]) => {
             const q = h.quality?.[k];
             return (
               <li key={k}>
                 <span>{label}</span>
-                <span class="quality__bar" aria-hidden>
-                  <span style={{ width: q == null ? "0%" : `${Math.min(100, (q / 6) * 100)}%` }} />
+                <span class="quality__steps" aria-hidden>
+                  {QUALITY_WORDS.map((w, i) => (
+                    <span key={w} class={i < (qualityLevel(q) ?? 0) ? "is-on" : ""} />
+                  ))}
                 </span>
                 <span class="muted">{qualityWord(q) ?? "Not rated"}</span>
               </li>

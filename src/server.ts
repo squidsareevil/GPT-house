@@ -12,7 +12,7 @@ import { config } from "./config.js";
 import { getProvider, getProviderStats } from "./provider/RepliersProvider.js";
 import { storeStats } from "./session/store.js";
 import { registerHomeFinder } from "./tools/register.js";
-import { WIDGET_BUILD_PATH } from "./widget/resource.js";
+import { WIDGET_BUILD_PATH, WIDGET_URI } from "./widget/resource.js";
 import { existsSync } from "node:fs";
 
 const provider = getProvider();
@@ -123,5 +123,6 @@ const http = createServer(async (req, res) => {
 
 http.listen(config.port, () => {
   console.log(`Austin home finder MCP server on http://localhost:${config.port}/mcp`);
+  console.log(`Widget: ${WIDGET_URI} (new build = new URI, so ChatGPT picks it up after Refresh)`);
   if (!config.repliersApiKey) console.warn("REPLIERS_API_KEY is not set; searches will fail. Copy .env.example to .env.");
 });

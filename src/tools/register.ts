@@ -3,7 +3,7 @@
  *
  * Tool                Called by            Renders
  * show_search_form    model                form (inline)
- * start_search        widget only          batch 1 (returned to the widget in place)
+ * start_search        widget only          batch 1, or an empty batch when the notes go to the model first
  * record_feedback     widget only          nothing
  * next_batch          model                batch (inline)
  * update_preferences  model or widget      nothing
@@ -16,15 +16,14 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { pickBatch, rankAll } from "../engine/batch.js";
-import { checkHardCriteria } from "../engine/criteria.js";
-import { buildContext } from "../engine/features.js";
-import { chipToRules, mergeRules, normalizeModelRule } from "../engine/rules.js";
+import { FEATURE_CATALOG, NEIGHBORHOOD_PREFIX } from "../engine/featureCatalog.js";
+import { buildPoolStats, standardize } from "../engine/standardize.js";
+import { chipEvents, implicitEvents, modelEvent, removeEvents } from "../engine/weights.js";
 import type { ListingProvider } from "../provider/ListingProvider.js";
 import { ProviderError } from "../provider/RepliersProvider.js";
 import {
   engineInput,
   ensureBasePool,
-  ensureLight,
   ensureListDepth,
   hasMoreUpstream,
   refillIfLow,
@@ -37,8 +36,8 @@ import {
   SearchNotFoundError,
   type SearchState,
 } from "../session/store.js";
-import type { Chip, Criteria, Listing, Rule } from "../types.js";
-import { HOME_TYPES, LIKE_CHIPS, PASS_CHIPS, REGION_IDS, RULE_ATTRIBUTES, RULE_OPS } from "../types.js";
+import type { Chip, Criteria, Listing, WeightEvent } from "../types.js";
+import { FEATURE_IDS, HOME_TYPES, LIKE_CHIPS, PASS_CHIPS, REGION_IDS } from "../types.js";
 import { batchText, common, formExtras, homeCard, LIST_PAGE_SIZE } from "./present.js";
 import { WIDGET_URI, widgetHtml, widgetResourceMeta } from "../widget/resource.js";
 
@@ -62,20 +61,25 @@ const CriteriaShape = {
 const CriteriaSchema = z.object(CriteriaShape);
 const PartialCriteriaSchema = CriteriaSchema.partial();
 
-const RuleInput = z
+const FEATURE_GUIDE = FEATURE_IDS.map((f) => `${f} (${FEATURE_CATALOG[f].label})`).join(", ");
+
+const WeightChange = z
   .object({
-    id: z.string().optional().describe("Omit when adding; the server assigns one"),
-    label: z.string().max(60).optional().describe("Pill text; the server writes one if omitted"),
-    attribute: z.enum(RULE_ATTRIBUTES),
-    op: z.enum(RULE_OPS),
-    value: z.union([z.number(), z.string()]).nullish(),
+    feature: z
+      .string()
+      .describe(`A feature id, or "${NEIGHBORHOOD_PREFIX}<Name>" for a neighborhood. Feature ids: ${FEATURE_GUIDE}`),
+    delta: z
+      .number()
+      .min(-1)
+      .max(1)
+      .describe(
+        "How much to move the weight. + means prefer more/higher/yes, - means prefer less/lower/no. " +
+          "Use 0.25 for mild wording ('would be nice'), 0.5 for a normal preference, 1.0 for strong wording ('hate', 'must have'). " +
+          "Chips use the same scale, so text and chips count about equally.",
+      ),
+    reason: z.string().min(1).max(120).describe("Short reason in the user's words, shown in 'What I've learned'"),
   })
-  .describe(
-    "A preference rule. Numeric attributes use >=, >, <=, <. Quality attributes (kitchen_quality, bathroom_quality, " +
-      "living_quality, exterior_quality, overall_quality) use a 0-6 scale: 2 below average, 3 average, 4 good, 5 excellent. " +
-      "light uses 0-1 (pool percentile, 0.5 = brighter than half). neighborhood uses 'not' (exclude) or 'boost' (rank first). " +
-      "note stores a wish the server can't measure (value = text); it is shown as 'Noted' and not scored.",
-  );
+  .describe("A soft weight change. Weights only reorder homes; they never filter any out.");
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -150,7 +154,6 @@ function lookupListing(search: SearchState, id: string): Listing | undefined {
 
 /** Pick, record and present one batch. Assumes the pool is ready. */
 async function runBatch(search: SearchState, provider: ListingProvider) {
-  await ensureLight(search, provider);
   await refillIfLow(search, provider);
   const result = pickBatch(engineInput(search));
   search.round += 1;
@@ -175,18 +178,16 @@ async function runBatch(search: SearchState, provider: ListingProvider) {
   return { structured, text: batchText(search, homes, result.running_low) };
 }
 
-function applyRuleUpdates(search: SearchState, add: z.infer<typeof RuleInput>[] = [], remove: string[] = []) {
-  if (remove.length) {
-    const drop = new Set(remove);
-    search.rules = search.rules.filter((r) => !drop.has(r.id));
-  }
-  if (add.length) {
-    const now = Date.now();
-    const incoming: Rule[] = add.map((r, i) =>
-      normalizeModelRule({ ...r, value: r.value ?? undefined, source: "text" }, now + i),
-    );
-    search.rules = mergeRules(search.rules, incoming);
-  }
+function applyWeightChanges(
+  search: SearchState,
+  changes: z.infer<typeof WeightChange>[] = [],
+  remove: { eventIds?: string[]; features?: string[] } = {},
+) {
+  if (remove.eventIds?.length || remove.features?.length) search.events = removeEvents(search.events, remove);
+  const now = Date.now();
+  // Validate all first so a bad change doesn't leave the others half-applied.
+  const incoming: WeightEvent[] = changes.map((c, i) => modelEvent({ ...c, source: "text" }, now + i));
+  search.events.push(...incoming);
 }
 
 // Tool _meta helpers ---------------------------------------------------------
@@ -280,16 +281,33 @@ export function registerHomeFinder(server: McpServer, provider: ListingProvider)
     "start_search",
     {
       title: "Start search",
-      description: "Widget only. Saves the form's criteria, fetches the candidate pool and returns batch 1.",
-      inputSchema: { criteria: PartialCriteriaSchema },
+      description:
+        "Widget only. Saves the form's criteria and fetches the candidate pool. Returns batch 1, or, with " +
+        "defer_batch (the form's text box has text), an empty batch: the widget then sends the notes as a follow-up " +
+        "message and the model's next_batch turns them into starting weights and returns batch 1.",
+      inputSchema: {
+        criteria: PartialCriteriaSchema,
+        defer_batch: z.boolean().optional().describe("True when the form has notes for the model to read first"),
+      },
       annotations: { readOnlyHint: false, openWorldHint: true, destructiveHint: false },
       _meta: appOnly(),
     },
-    async ({ criteria }, extra) => {
+    async ({ criteria, defer_batch }, extra) => {
       const c = toCriteria(criteria);
       try {
         const search = createSearch(subjectOf(extra as Extra), c);
         await ensureBasePool(search, provider);
+        if (defer_batch) {
+          return ok(`Search ${search.id} is ready. Waiting for the model to read the notes and call next_batch.`, {
+            ...common("batch", search),
+            homes: [],
+            pool_remaining: search.pool.listings.size,
+            running_low: false,
+            low_pool_message: null,
+            notes: c.notes ?? null,
+            waiting_for_model: true,
+          });
+        }
         const { structured, text } = await runBatch(search, provider);
         return ok(text, structured);
       } catch (err) {
@@ -304,7 +322,7 @@ export function registerHomeFinder(server: McpServer, provider: ListingProvider)
     {
       title: "Record feedback",
       description:
-        "Widget only. Saves a like/pass (or clears it) with optional chips and a note. Chips become rules right away " +
+        "Widget only. Saves a like/pass (or clears it) with optional chips and a note. Chips nudge the weights right away " +
         "and shape the next batch only. Liked homes are saved.",
       inputSchema: {
         search_id: z.string().optional(),
@@ -331,8 +349,10 @@ export function registerHomeFinder(server: McpServer, provider: ListingProvider)
           if (bad.length) throw new Error(`Chips not valid for a ${verdict}: ${bad.join(", ")}.`);
         }
 
-        // Re-rating replaces this home's earlier chip rules.
-        search.rules = search.rules.filter((r) => !(r.source === "chip" && r.from_listing_id === listing!.id));
+        // Re-rating replaces this home's earlier chip and implicit events.
+        search.events = search.events.filter(
+          (e) => !((e.source === "chip" || e.source === "implicit") && e.from_listing_id === listing!.id),
+        );
 
         if (verdict === "clear") {
           search.ratings.delete(listing.id);
@@ -345,14 +365,11 @@ export function registerHomeFinder(server: McpServer, provider: ListingProvider)
             round: round ?? search.shown.get(listing.id)?.round ?? search.round,
             at: Date.now(),
           });
-          // Light chips need the natural-light ranking to turn into a rule; fetch it once, now.
-          if (chips.some((c) => c === "Bright and airy" || c === "Too dark")) {
-            await ensureLight(search, provider, true);
-            listing = search.pool.listings.get(listing.id) ?? listing;
-          }
-          const ctx = buildContext([...search.pool.listings.values(), listing]);
-          const incoming = chips.flatMap((chip) => chipToRules(chip as Chip, verdict, listing!, ctx));
-          search.rules = mergeRules(search.rules, incoming);
+          const now = Date.now();
+          const events = chips.length
+            ? chips.flatMap((chip) => chipEvents(chip as Chip, listing!, now))
+            : implicitEvents(verdict, listing, buildPoolStats([...search.pool.listings.values(), listing]), now);
+          search.events.push(...events);
         }
         const card = homeCard(listing, search);
         return ok(`Recorded ${verdict} on ${listing.address}.`, {
@@ -373,27 +390,22 @@ export function registerHomeFinder(server: McpServer, provider: ListingProvider)
       title: "Next batch of homes",
       description:
         "Use this when the user asks for the next batch/round of homes (the widget sends a follow-up message " +
-        "summarizing the round's likes and passes). Translate any free-text feedback the server can't get from chips " +
-        "into rule_updates.add (e.g. 'at least 2,000 sq ft' -> {attribute:'sqft', op:'>=', value:2000}; " +
-        "'nothing before 2000' -> {attribute:'year_built', op:'>=', value:2000}; unmeasurable wishes like " +
-        "'near coffee shops' -> {attribute:'note', op:'boost', value:'near coffee shops'}). Chips were already applied. " +
-        "Returns 2 close matches and 1 labeled stretch. Do not comment on the homes; the card shows them.",
+        "summarizing the round's likes and passes), and right after the search form when the user wrote notes " +
+        "('Find homes. My notes: ...'): then turn the notes into starting weight_changes. Chips were already applied. Turn the user's notes and comments into " +
+        "a few weight_changes on the same scale as chips (e.g. 'too close to the highway, want it quiet' -> " +
+        "kw_quiet_street +0.5; 'I'd love a pool' -> private_pool +0.5; 'hate carpet' -> floor_carpet -1). Skip wishes no " +
+        "feature covers. Returns 2 top picks and 1 labeled stretch. Do not comment on the homes; the card shows them.",
       inputSchema: {
         search_id: z.string().optional().describe("Defaults to the user's newest search"),
-        rule_updates: z
-          .object({
-            add: z.array(RuleInput).max(10).optional(),
-            remove: z.array(z.string()).max(20).optional().describe("Rule ids to delete"),
-          })
-          .optional(),
+        weight_changes: z.array(WeightChange).max(10).optional(),
       },
       annotations: { readOnlyHint: false, openWorldHint: true, destructiveHint: false },
       _meta: renders("Picking the next homes", "Next homes ready"),
     },
-    async ({ search_id, rule_updates }, extra) => {
+    async ({ search_id, weight_changes }, extra) => {
       try {
         const search = getSearch(subjectOf(extra as Extra), search_id);
-        applyRuleUpdates(search, rule_updates?.add, rule_updates?.remove);
+        applyWeightChanges(search, weight_changes);
         await ensureBasePool(search, provider);
         const { structured, text } = await runBatch(search, provider);
         return ok(text, structured);
@@ -410,21 +422,22 @@ export function registerHomeFinder(server: McpServer, provider: ListingProvider)
       title: "Update preferences",
       description:
         "Use this when the user corrects what was learned ('actually I don't care about a yard') or changes hard " +
-        "criteria ('raise my budget to 700k', 'add South Austin'). add/remove edit rules (see the rule ids in " +
-        "`learned`); criteria merges into the hard criteria and refreshes the candidate pool. Takes effect from the next batch.",
+        "criteria ('raise my budget to 700k', 'add South Austin'). reset clears a feature's weight entirely (feature ids " +
+        "are in `learned`); weight_changes nudges weights; criteria merges into the hard criteria and refreshes the " +
+        "candidate pool. Takes effect from the next batch.",
       inputSchema: {
         search_id: z.string().optional(),
-        add: z.array(RuleInput).max(10).optional(),
-        remove: z.array(z.string()).max(20).optional(),
+        weight_changes: z.array(WeightChange).max(10).optional(),
+        reset: z.array(z.string()).max(30).optional().describe("Feature ids whose weight to clear (the × on a pill)"),
         criteria: PartialCriteriaSchema.optional(),
       },
       annotations: { readOnlyHint: false, openWorldHint: false, destructiveHint: false },
       _meta: dataTool(),
     },
-    async ({ search_id, add, remove, criteria }, extra) => {
+    async ({ search_id, weight_changes, reset, criteria }, extra) => {
       try {
         const search = getSearch(subjectOf(extra as Extra), search_id);
-        applyRuleUpdates(search, add, remove);
+        applyWeightChanges(search, weight_changes, { features: reset });
         let criteria_changed = false;
         if (criteria && Object.keys(criteria).length) {
           const next = toCriteria(criteria, search.criteria);
@@ -464,21 +477,21 @@ export function registerHomeFinder(server: McpServer, provider: ListingProvider)
         const search = getSearch(subjectOf(extra as Extra), search_id);
         await ensureBasePool(search, provider);
         await ensureListDepth(search, provider, page * LIST_PAGE_SIZE + 1);
-        if (sort === "best") await ensureLight(search, provider);
-
-        const input = engineInput(search);
-        input.shownIds = new Set(); // the list shows everything, seen homes get a badge
-        let ranked = rankAll(input).filter((r) => checkHardCriteria(r.listing, search.criteria).ok);
+        // The list shows every home inside the hard criteria, seen and under-contract homes included (badged).
+        let ranked = rankAll(engineInput(search)).filter((r) => r.group === "inside");
         if (sort === "price_asc") ranked.sort((a, b) => a.listing.price - b.listing.price);
         else if (sort === "price_desc") ranked.sort((a, b) => b.listing.price - a.listing.price);
         else if (sort === "newest")
           ranked.sort((a, b) => (b.listing.list_date ?? "").localeCompare(a.listing.list_date ?? ""));
-        else ranked.sort((a, b) => Number(b.passes) - Number(a.passes) || b.score - a.score);
+        else ranked.sort((a, b) => b.score - a.score);
 
         const total = ranked.length;
         const start = (page - 1) * LIST_PAGE_SIZE;
         ranked = ranked.slice(start, start + LIST_PAGE_SIZE);
-        const homes = ranked.map((r) => ({ ...homeCard(r.listing, search), matches_preferences: r.passes, score: Number(r.score.toFixed(3)) }));
+        const homes = ranked.map((r) => ({
+          ...homeCard(r.listing, search, { why: r.why, top_factors: r.top_factors }),
+          score: Number(r.score.toFixed(3)),
+        }));
         return ok(
           `Showing ${homes.length} of ${total}${hasMoreUpstream(search) ? "+" : ""} homes matching the hard criteria (page ${page}, sorted ${sort}).`,
           {
@@ -549,7 +562,14 @@ export function registerHomeFinder(server: McpServer, provider: ListingProvider)
         let listing = search ? lookupListing(search, listing_id) : undefined;
         if (!listing) listing = (await provider.getListing(listing_id)) ?? undefined;
         if (!listing) throw new Error(`No listing ${listing_id}.`);
-        const home = { ...homeCard(listing, search, undefined, true), facts: listing.facts, property_type_label: listing.property_type_label };
+        const stats = buildPoolStats(search ? [...search.pool.listings.values(), listing] : [listing]);
+        const home = {
+          ...homeCard(listing, search, undefined, true),
+          facts: listing.facts,
+          property_type_label: listing.property_type_label,
+          attrs: listing.attrs,
+          features: standardize(listing, stats),
+        };
         const facts = Object.entries(listing.facts)
           .filter(([, v]) => v !== null && v !== "")
           .map(([k, v]) => `${k}: ${v}`)

@@ -1,6 +1,6 @@
 /**
- * One home: photos, price and facts, the Close match / Stretch tag, "Why this one",
- * and check / cross. Clicking the tile opens details; for keyboard and screen readers
+ * One home: photos, price and facts, the Close match / Stretch tag (Under contract in the list),
+ * "Why this one", and check / cross. Clicking the tile opens details; for keyboard and screen readers
  * the address is the real button, so no control is nested inside another.
  */
 import type { HomeCard } from "../contract";
@@ -37,6 +37,7 @@ export function HomeTile({ home, round, variant, locked = false, onOpen, childre
         <div class="tile__media">
           <PhotoCarousel photos={home.photos} alt={home.address} />
           <Tag home={home} variant={variant} state={state} />
+          {variant !== "batch" && home.under_contract && <span class="tag tag--contract">Under contract</span>}
         </div>
         <div class="tile__body">
           <div class="tile__price">{money(home.price)}</div>
@@ -52,16 +53,13 @@ export function HomeTile({ home, round, variant, locked = false, onOpen, childre
             {home.address}
           </button>
           <div class="tile__place">{placeLine(home)}</div>
-          {variant === "batch" && home.slot === "stretch" && home.stretch_reason && (
+          {variant === "batch" && home.slot === "stretch" && home.stretch_reason && !isWorthALook(home) && (
             <p class="tile__stretch">{home.stretch_reason}</p>
           )}
           {variant === "batch" && home.slot === "close" && home.stretch_reason && (
             <p class="tile__stretch tile__stretch--almost">{home.stretch_reason}</p>
           )}
-          {variant === "batch" && home.why && <p class="tile__why">{home.why}</p>}
-          {variant === "list" && home.matches_preferences === false && (
-            <p class="tile__muted">Outside what you've told me you like</p>
-          )}
+          {variant !== "saved" && home.why && <p class="tile__why">{home.why}</p>}
         </div>
       </div>
       {children && <div class="tile__extra">{children}</div>}
@@ -102,7 +100,7 @@ export function VerdictButtons({ home, round, locked = false }: { home: HomeCard
 
 function Tag({ home, variant, state }: { home: HomeCard; variant: Props["variant"]; state: string }) {
   if (variant === "batch") {
-    if (home.slot === "stretch") return <span class="tag tag--stretch">Stretch</span>;
+    if (home.slot === "stretch") return <span class="tag tag--stretch">{isWorthALook(home) ? "Worth a look" : "Stretch"}</span>;
     if (home.slot === "close") return <span class="tag tag--close">{home.stretch_reason ? "Almost" : "Close match"}</span>;
     return null;
   }
@@ -111,3 +109,6 @@ function Tag({ home, variant, state }: { home: HomeCard; variant: Props["variant
   if (home.badge === "seen") return <span class="tag tag--seen">Seen</span>;
   return null;
 }
+
+/** The stretch slot filled with an in-criteria home rather than one that bends a criterion. */
+const isWorthALook = (h: HomeCard) => /^also worth a look\.?$/i.test(h.stretch_reason?.trim() ?? "");

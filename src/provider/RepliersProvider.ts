@@ -8,14 +8,11 @@
  *    GeoJSON multipolygon of the requested regions (Repliers ORs the polygons).
  *    sortBy=statusAscListDateDesc == newest listDate first (status is always A).
  *  - Repliers caps resultsPerPage at 100, so a page_size of 150 costs 2 upstream calls.
- *  - Image ranking: POST /listings with the same query string and
- *    {imageSearchItems:[{type:"text",value,boost}], map} in the body. Filters still apply,
- *    results come back in score order with a listing-level `score`, BUT the response is
- *    capped at the top 50 matches (count = 50, pageNum > 1 is a 400, sortBy is ignored).
+ *  - status=A includes active-under-contract listings (lastStatus "Sc"); they are kept and
+ *    flagged `under_contract` for the engine to filter.
  *
  * Post-filters applied after fetch (Repliers can't express them exactly):
- *  exclude_neighborhoods, exterior quality, non-integer quality/baths thresholds, and
- *  region/home-type sanity checks.
+ *  exclude_neighborhoods, non-integer baths thresholds, and region/home-type sanity checks.
  */
 import { config as appConfig, type AppConfig } from "../config.js";
 import { getRegion } from "../regions.js";
@@ -26,7 +23,6 @@ import {
   type Listing,
   type ListingPage,
   type ListingQuery,
-  type QualityKey,
   type RegionId,
 } from "../types.js";
 import type { ListingProvider } from "./ListingProvider.js";
@@ -82,42 +78,17 @@ function toProviderError(err: unknown): ProviderError {
 
 /** Repliers' resultsPerPage ceiling. */
 export const REPLIERS_MAX_PAGE_SIZE = 100;
-/** imageSearchItems responses return at most this many listings, single page only. */
-export const REPLIERS_IMAGE_SEARCH_MAX = 50;
-
 /**
- * Only the fields normalize() reads. Cuts ~40% of the payload (agents, office, history,
- * rooms, taxes, nearby, estimate...). `score` is needed explicitly or image-search
- * responses drop it once `fields` is set.
+ * Only the fields normalize() reads (agents, office, history, taxes, openHouse... are left
+ * out). Nested paths keep the payload small: estimate.value skips the monthly estimate
+ * history. Verified live (2026-12): rooms[], details.patio/balcony, nearby.amenities,
+ * estimate.value, lastStatus, originalPrice and simpleDaysOnMarket all come back.
  */
 export const LISTING_FIELDS = [
-  "mlsNumber", "class", "listPrice", "listDate", "daysOnMarket", "address", "map", "images",
-  "details", "lot", "condominium", "imageInsights", "score",
+  "mlsNumber", "class", "listPrice", "listDate", "daysOnMarket", "simpleDaysOnMarket", "originalPrice",
+  "lastStatus", "address", "map", "images", "details", "lot", "condominium", "imageInsights", "rooms",
+  "nearby.amenities", "estimate.value",
 ].join(",");
-
-/** Repliers qualitative bins and the quantitative range each covers (derived from Austin data). */
-const QUALITY_BINS: { label: string; min: number }[] = [
-  { label: "poor", min: 0 },
-  { label: "below average", min: 2 },
-  { label: "average", min: 3 },
-  { label: "above average", min: 4 },
-  { label: "excellent", min: 4.7 },
-];
-
-/** Room quality filter param per QualityKey. exterior has no exact equivalent (front OR back) -> post-filter only. */
-const QUALITY_PARAM: Partial<Record<QualityKey, string>> = {
-  kitchen: "kitchenQuality",
-  bathroom: "bathroomQuality",
-  living: "livingRoomQuality",
-};
-
-/** Bins whose range reaches `min` or above (superset; exact threshold is post-filtered). */
-export function qualityBinsAtLeast(min: number): string[] {
-  return QUALITY_BINS.filter((b, i) => {
-    const next = QUALITY_BINS[i + 1]?.min ?? Infinity;
-    return next > min;
-  }).map((b) => b.label);
-}
 
 // ---------------------------------------------------------------------------
 // Query building
@@ -142,7 +113,7 @@ export function mapParamFor(regions: RegionId[]): string {
   return JSON.stringify(regions.map((id) => [getRegion(id).polygon]));
 }
 
-/** Hard filters shared by plain and image searches (no paging, no sort). */
+/** Hard filters (no paging, no sort, no map). */
 export function buildFilterParams(q: ListingQuery): Params {
   const p: Params = {
     status: "A",
@@ -164,12 +135,6 @@ export function buildFilterParams(q: ListingQuery): Params {
   p.minSqft = int(q.sqft_min, Math.ceil);
   p.maxSqft = int(q.sqft_max, Math.floor);
 
-  const qm = q.quality_min ?? {};
-  if (qm.overall != null && qm.overall > 0) p.minQuality = Math.min(qm.overall, 5.99);
-  for (const [key, param] of Object.entries(QUALITY_PARAM) as [QualityKey, string][]) {
-    const min = qm[key];
-    if (min != null && min > 0) p[param] = qualityBinsAtLeast(min);
-  }
   for (const k of Object.keys(p)) if (p[k] === undefined) delete p[k];
   return p;
 }
@@ -177,18 +142,11 @@ export function buildFilterParams(q: ListingQuery): Params {
 /** Filters Repliers can't apply exactly. Returns true to keep. */
 function postFilter(q: ListingQuery, regions: Set<RegionId>, types: Set<HomeType>) {
   const excluded = new Set((q.exclude_neighborhoods ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean));
-  const qm = q.quality_min ?? {};
   return (l: Listing): boolean => {
     if (!l.home_type || !types.has(l.home_type)) return false;
     if (!l.region || !regions.has(l.region)) return false;
     if (l.neighborhood && excluded.has(l.neighborhood.toLowerCase())) return false;
     if (q.baths_min != null && (l.baths ?? 0) < q.baths_min) return false;
-    for (const key of Object.keys(qm) as QualityKey[]) {
-      const min = qm[key];
-      if (min == null || min <= 0) continue;
-      const v = l.quality[key];
-      if (v == null || v < min) return false;
-    }
     return true;
   };
 }
@@ -231,14 +189,10 @@ export class RepliersProvider implements ListingProvider {
 
   async search(query: ListingQuery): Promise<ListingPage> {
     try {
-      return query.rank_by_image?.trim() ? await this.imageSearch(query, query.rank_by_image.trim()) : await this.plainSearch(query);
+      return await this.plainSearch(query);
     } catch (err) {
       throw toProviderError(err);
     }
-  }
-
-  rankByImage(text: string, query: ListingQuery): Promise<ListingPage> {
-    return this.search({ ...query, rank_by_image: text });
   }
 
   async getListing(id: string): Promise<Listing | null> {
@@ -301,24 +255,6 @@ export class RepliersProvider implements ListingProvider {
     return this.toPage(q, raws, page, size, count, allCached);
   }
 
-  // -- image-ranked search --------------------------------------------------------------
-
-  private async imageSearch(q: ListingQuery, text: string): Promise<ListingPage> {
-    const page = Math.max(1, Math.floor(q.page ?? 1));
-    const size = Math.min(REPLIERS_IMAGE_SEARCH_MAX, Math.max(1, Math.floor(q.page_size ?? REPLIERS_IMAGE_SEARCH_MAX)));
-    // Repliers rejects pageNum > 1 for image search: there is no page 2.
-    if (page > 1) return { listings: [], page, num_pages: 1, total: 0, cached: false };
-
-    const regions = effectiveRegions(q);
-    const params: Params = { ...buildFilterParams(q), resultsPerPage: size, imagesOrder: "original" };
-    const body = {
-      imageSearchItems: [{ type: "text", value: text, boost: 1 }],
-      map: mapParamFor(regions), // body keeps the URL short; query string has no `map` so no precedence clash
-    };
-    const { value, cached } = await this.request<RawSearchResponse>("POST", "/listings", params, body);
-    return this.toPage(q, value.listings ?? [], 1, size, value.count ?? 0, cached, true);
-  }
-
   private toPage(
     q: ListingQuery,
     raws: RawListing[],
@@ -326,7 +262,6 @@ export class RepliersProvider implements ListingProvider {
     size: number,
     count: number,
     cached: boolean,
-    single = false,
   ): ListingPage {
     const keep = postFilter(q, new Set(effectiveRegions(q)), new Set(effectiveHomeTypes(q)));
     const seen = new Set<string>();
@@ -341,7 +276,7 @@ export class RepliersProvider implements ListingProvider {
     // whenever the whole result fits in one window (the usual pool case).
     const dropped = raws.length - listings.length; // post-filtered + duplicates across pages
     const total = Math.max(listings.length, count - dropped);
-    return { listings, page, num_pages: single ? 1 : Math.max(1, Math.ceil(total / size)), total, cached };
+    return { listings, page, num_pages: Math.max(1, Math.ceil(total / size)), total, cached };
   }
 
   // -- HTTP -----------------------------------------------------------------------------

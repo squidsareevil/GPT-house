@@ -2,9 +2,12 @@
 
 A ChatGPT app, built on the Apps SDK (an MCP server plus an inline widget), that acts like a realtor for
 Austin homes for sale. The user fills in a short form, then rates rounds of 3 homes (2 close matches and
-1 labeled stretch). Every chip or note becomes a rule right away, and later rounds respect it.
+1 labeled stretch). Chips and notes nudge soft weights over a fixed set of listing fields, so each
+round shifts the selection a little rather than filtering homes out.
 
 Data comes from the Repliers free Preview API: monthly sample listings adapted from real MLS data.
+
+**New here? Follow [SETUP.md](SETUP.md)** for a step-by-step guide to running it locally, tunneling it and adding it to ChatGPT.
 
 - Product spec: Claude Doc "Austin home finder: product spec (POC)"
 - Widget/server interface: [docs/tool-contract.md](docs/tool-contract.md)
@@ -58,7 +61,7 @@ Hover the ⓘ next to the error in the widget panel to see ChatGPT's reason. "Th
 see it, ChatGPT is still serving an older widget: select **Refresh tools** and start a new chat.
 
 1. Watch the `npm start` terminal. Every request ChatGPT makes prints a line such as
-   `[mcp] resources/read ui://widget/home-finder.html -> 200 (4 ms, 65 KB)`. No lines at all means
+   `[mcp] resources/read ui://widget/home-finder-<hash>.html -> 200 (4 ms, 65 KB)`. No lines at all means
    ChatGPT isn't reaching this server.
 2. Open ngrok's inspector at http://localhost:4040 to see each request and response. Check that the
    plugin's Server URL matches the current ngrok URL (it changes on every ngrok restart).
@@ -99,9 +102,9 @@ tools, and photos load from `cdn.repliers.io` (the only CSP domain).
 
 | Screen | Shown for | What it does |
 |---|---|---|
-| Search form | `show_search_form` | Price slider, 5-region map (all on), beds/baths steppers, home type, free text. Submits `start_search` and flips to batch 1 in place. |
-| Batch card | `start_search`, `next_batch` | "What I've learned" pills (× removes one), 2 close + 1 labeled stretch, ✓ / ✕ with a feedback panel (chips + optional note, Skip), a skippable nudge if nothing was rated, then "Show me a new batch" as a follow-up message. |
-| Fullscreen | `show_list`, `show_saved`, or the card's buttons | Learned rail with every rule and the basics (Edit), All matches (sort, Load more, Seen/Saved badges) and Saved homes (chips, note, round, Remove). |
+| Search form | `show_search_form` | Price slider, 5-region map (all on), beds/baths steppers, home type, free text. Submits `start_search` and flips to batch 1 in place; with text in the box it shows "Reading your notes…", sends the notes as a follow-up, and batch 1 arrives as a new card. |
+| Batch card | `start_search`, `next_batch` | "What I've learned" pills with a 1-3 dot strength (× resets that weight), 2 close + 1 labeled stretch, ✓ / ✕ with a feedback panel (chips + optional note, Skip), a skippable nudge if nothing was rated, then "Show me a new batch" as a follow-up message. |
+| Fullscreen | `show_list`, `show_saved`, or the card's buttons | Learned rail with every weight (direction, strength, latest reason, ×) and the basics (Edit), All matches (sort, Load more, Seen/Saved/Under contract badges) and Saved homes (chips, note, round, Remove). |
 | Details | any tile | All photos, room-quality bars, facts and the full description, with ✓ / ✕. |
 
 ```
@@ -109,7 +112,7 @@ web/src/host.ts          the only file that touches window.openai (swap it for a
 web/src/contract.ts      types for docs/tool-contract.md
 web/src/App.tsx          screen routing, shared state, widgetState persistence
 web/src/ratings.tsx      check/cross state and record_feedback calls, shared by every screen
-web/src/followup.ts      the "Round N: Liked …" message for the model (unit tested)
+web/src/followup.ts      the notes hand-off and "Round N: Liked …" messages for the model (unit tested)
 web/src/components/*     SearchForm, RegionMap, BatchCard, HomeTile, FeedbackPanel, LearnedStrip,
                          PhotoCarousel, Browse, Details
 scripts/dev-widget.ts    local harness server; web/dev/* is its page and window.openai mock
@@ -127,12 +130,12 @@ Behaviour worth knowing:
 
 ```
 ChatGPT ──MCP (streamable HTTP, /mcp)──► tools (src/tools)
-                                            │  structuredContent → widget (ui://widget/home-finder.html)
+                                            │  structuredContent → widget (ui://widget/home-finder-<hash>.html)
                                             ▼
                               sessions (src/session)  per user (openai/subject) → per search
-                                            │  criteria, rules, ratings, shown homes, cached pool
+                                            │  criteria, weight events, ratings, shown homes, pool
                                             ▼
-                               engine (src/engine)  pure functions: rules, similarity, batch picking
+                               engine (src/engine)  pure functions: standardize, weights, score, pick
                                             │
                                             ▼
                      ListingProvider (src/provider)  the only code that knows Repliers
@@ -150,44 +153,49 @@ provider, not the tools or the engine.
 | Event | Repliers calls |
 |---|---|
 | `start_search` | 1: hard criteria widened by the stretch margin, newest first, 100 homes (one page) |
-| `next_batch`, normally | 0: picks from the cached pool on the server |
-| Fewer than 10 unseen homes pass every rule | 1 refill, with the rules pushed down as filters (each distinct refill runs once) |
-| First "Bright and airy" or "Too dark" chip | 1, once per search: photo ranking for natural light (top 50) |
+| `next_batch`, normally | 0: scores the cached pool on the server |
+| Fewer than 10 unseen homes left inside the hard criteria | 1 refill: the next page of the same query |
 | List view pages past the pool | 1 per extra page of 100 |
 | Hard criteria change, or the pool is older than `CACHE_TTL_SECONDS` | 1: new base query |
 
 A typical session is 1 call to start and 0 to 2 more. Two users with identical requests share one
 call through the cache. Photos load straight from `cdn.repliers.io` in the widget and use no quota.
 
-Free-tier facts the provider works around (tested Dec 2026): `resultsPerPage` caps at 100; image search
-returns only its top 50 and can't be paged; `minBaths` must be a whole number (rounded down, then
+There are no image-search or NLP calls: everything scored comes from fields in the normal listing response.
+
+Free-tier facts the provider works around (tested Dec 2026): `resultsPerPage` caps at 100; `minBaths` must be a whole number (rounded down, then
 filtered exactly); room-quality filters take rating words, so exact thresholds are applied after the fetch;
 condos, townhomes and many houses are filed under `class=condo`, so both classes are queried.
 
 ### What a home is scored on
 
-These features are the full list. Hard criteria, rules and similarity all use them, and nothing else is scored.
+Only fields the Repliers listing response provides are used; nothing is inferred from photos beyond
+Repliers' own `imageInsights` scores. The full catalog (the 35 approved fields, expanded into 71 feature ids) is in `src/engine/featureCatalog.ts`.
 
-| Feature | Source | Used by |
+| Group | Features | Standardized as |
 |---|---|---|
-| Price | `listPrice` | hard criteria, Too pricey, similarity |
-| Price per sq ft | price ÷ sqft | Good value, similarity |
-| Square feet | `details.sqft` | Good size, Too small, similarity |
-| Year built | `details.yearBuilt` | Too old, Modern and updated, Old-home charm, similarity |
-| Beds, baths | `details.numBedrooms`, `numBathrooms` | hard criteria, similarity |
-| Lot size | `lot.acres` | Love the yard, Small or no yard |
-| Room quality (kitchen, bathroom, living, exterior, overall) | `imageInsights` scores, 0 to 6 | kitchen and bathroom chips, Modern and updated, Too plain, similarity |
-| Natural light | photo-ranking order, fetched once | Bright and airy, Too dark |
-| Neighborhood | `address.neighborhood` | Great location (boost), Wrong area (exclude) |
-| Region | which of the 5 region polygons the home is in | hard criteria, stretch |
-| Home type | `details.style` | hard criteria (never bent) |
+| Price and value | price, price per sq ft, below estimate, price cut, days on market, HOA fee | pool percentile (0..1) |
+| Size and layout | sqft, beds, baths, half baths, stories, garage spaces, lot size, primary on main | percentile, or a fixed scale for counts |
+| Age | year built | percentile |
+| Room quality | kitchen, bathroom, bedroom, living, dining, exterior, overall (`imageInsights`) | percentile within the pool |
+| Fields and flags | pool, patio, porch, deck, floors, counters, island, ceilings, primary bath, fireplace, office, exterior material, views, lot traits, community amenities | 0 or 1, blank = unknown |
+| Description keywords | natural light, open plan, remodeled, chef's kitchen, quiet street, walkable and more (`kw_*`) | 0 or 1 from fixed phrases |
+| Home type, neighborhood | house / townhome / condo, `address.neighborhood` | 0 or 1 |
 
-Rules from chips use the rated home's own value as the threshold (for example "Too old" on a 1978 home
-makes "Built after 1978"). The newest rule on the same attribute and direction replaces the older one.
-A home that breaks any rule, or misses one hard criterion by no more than the stretch margin
-(price 10%, 1 bed, 1 bath, a neighboring region), can only appear as the stretch home.
-Similarity to liked and passed homes orders the homes within each group. A wish the server can't
-measure ("near coffee shops") is kept as a "Noted" pill and passed to the model, not scored.
+**Score** = baseline (the round-1 newest-first order, 0..1) + Σ weight × (value − 0.5). An unknown value adds 0.
+
+**Weights** start at 0 and move in small steps. A chip moves its main feature by 0.5 and related features
+by 0.25. A like or pass with no chips nudges the home's notable features by 0.15. The model turns notes
+and free text into weight changes of 0.25 (mild), 0.5 or 1.0 (strong), each with a short reason. Steps
+shrink as a weight grows (diminishing returns) and weights are clamped to ±3. The × on a pill resets that weight.
+
+**Batches**: the top 2 homes inside the hard criteria, plus a stretch: the best home among the top 10
+that misses one criterion by no more than the margin (price 10%, 1 bed, 1 bath, a neighboring region;
+home type is never bent). If none qualifies, the third inside home is shown as "Also worth a look".
+Homes under contract are left out of rounds and appear in the list with a badge. Shown homes never return.
+
+**Notes in the form**: the widget calls `start_search` with `defer_batch: true`, then sends the notes as a
+follow-up message; the model reads them and calls `next_batch` with weight changes, which produces round 1.
 
 ### Project layout
 
@@ -197,7 +205,7 @@ src/tools/register.ts      8 tools + widget resource registration
 src/tools/present.ts       structuredContent builders (see docs/tool-contract.md)
 src/session/store.ts       in-memory users and searches (swap for Redis/Postgres in production)
 src/session/pool.ts        per-search pool: when to call Repliers
-src/engine/*               rules, hard criteria, similarity, batch picking, pushdown, summary
+src/engine/*               feature catalog, keywords, standardize, weights, scoring, batch picking, summary
 src/provider/*             ListingProvider, RepliersProvider, queue, cache, normalize
 src/regions.ts             5 hand-drawn Austin region polygons and adjacency
 src/widget/resource.ts     serves web/dist/home-finder.html, or a stub until the widget is built
@@ -214,5 +222,4 @@ See `.env.example`. `REPLIERS_API_KEY` is required. Never commit `.env`.
   `openai/subject`, and there is no sign-in.
 - Austin city only (no suburbs). About 7% of "Austin" sample listings (Lakeway, Bee Cave) fall outside the
   5 regions and are excluded.
-- Natural light covers only the top 50 photo-ranked homes. Others count as unknown, which never fails a rule.
 - Room size can't be judged from the data, so "the bathroom looks small" stays a note.

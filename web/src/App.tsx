@@ -4,7 +4,9 @@
  * survive a reload in widgetState.
  *
  *   form ──start_search──► batch ──"new batch" (follow-up message)──► model calls next_batch
- *                            │                                         (a new card appears)
+ *     │                      │                                         (a new card appears)
+ *     └─ with notes: start_search { defer_batch } ──► "Reading your notes…" ──notes (follow-up)──►
+ *                                                   model calls next_batch (batch 1 on a new card)
  *                            └──"full list" / "saved"──► browse (fullscreen) ──back──► batch
  *   Any tile ──► details (in place, with Back)
  */
@@ -14,7 +16,7 @@ import { isError, SUPPORTED_MAJOR } from "./contract";
 import { callTool, host, useHostGlobal } from "./host";
 import { RatingProvider, useRatingApi, type RatingMap } from "./ratings";
 import { BatchCard } from "./components/BatchCard";
-import { roundMessage } from "./followup";
+import { notesMessage, roundMessage } from "./followup";
 import { Browse, type Tab } from "./components/Browse";
 import { Details } from "./components/Details";
 import { SearchForm } from "./components/SearchForm";
@@ -31,7 +33,7 @@ interface Persisted {
   /** Batch 1 when this card started as the form and flipped in place. */
   batch: BatchOutput | null;
   ratings: RatingMap;
-  /** This round's feedback went to the model. */
+  /** This round's feedback (or, on a waiting card, the form's notes) went to the model. */
   sent: boolean;
   /** Latest learned strip and criteria, so a reload doesn't show an older strip. */
   meta: Common | null;
@@ -75,6 +77,9 @@ function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean 
   const [formError, setFormError] = useState<string | null>(initial.formError);
   const [toast, setToast] = useState<string | null>(null);
   const [listKey, setListKey] = useState(0);
+  // A batch card opened by next_batch (not flipped in place from the form) means the search was
+  // started with defer_batch, so the model already has the form's notes: round 1 needn't repeat them.
+  const notesSentAtStart = output.view === "batch";
 
   const state = useRef<Persisted>({ ...persisted, batch: initial.persistBatch });
   const persist = (patch: Partial<Persisted>) => {
@@ -127,20 +132,44 @@ function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean 
 
   // Actions ----------------------------------------------------------------
 
+  /** Hand the form's notes to the model; it calls next_batch and batch 1 appears as a new card. */
+  const sendNotes = async (notes: string) => {
+    setSending(true);
+    try {
+      await host.sendFollowUp(notesMessage(notes));
+      setSent(true);
+      persist({ sent: true });
+    } catch (e) {
+      showError(String((e as Error).message ?? e));
+    } finally {
+      setSending(false);
+    }
+  };
+
   const startSearch = async (criteria: Criteria) => {
+    const notes = criteria.notes?.trim() ?? "";
     setSubmitting(true);
     setFormError(null);
+    let out: BatchOutput;
     try {
-      const out = await callTool<BatchOutput>("start_search", { criteria });
-      setBatch(out);
-      setMeta(out);
-      setScreen({ kind: "batch" });
-      persist({ batch: slim(out), sent: false });
+      // With notes, the model reads them first (starting weights), so batch 1 comes from next_batch.
+      out = await callTool<BatchOutput>("start_search", notes ? { criteria, defer_batch: true } : { criteria });
     } catch (e) {
       setFormError(String((e as Error).message ?? e));
-    } finally {
       setSubmitting(false);
+      return;
     }
+    const waiting = !!out.waiting_for_model;
+    setBatch(out);
+    setMeta(out);
+    setSent(false);
+    if (waiting) setSending(true); // show "Reading your notes…" right away, not the retry state
+    setScreen({ kind: "batch" });
+    persist({ batch: slim(out), sent: false });
+    setSubmitting(false);
+    // An older server may ignore defer_batch and return homes: then this is batch 1 as usual,
+    // and the round 1 message carries the notes instead.
+    if (waiting) await sendNotes(notes);
   };
 
   const updateCriteria = async (criteria: Criteria) => {
@@ -158,10 +187,11 @@ function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean 
     }
   };
 
-  const removeRule = async (id: string) => {
+  /** × on a pill or rail weight: that feature's weight goes back to zero. */
+  const resetWeight = async (id: string) => {
     setBusy((b) => new Set(b).add(id));
     try {
-      setMeta(await callTool<StateUpdate>("update_preferences", { remove: [id] }));
+      setMeta(await callTool<StateUpdate>("update_preferences", { reset: [id] }));
     } catch (e) {
       showError(String((e as Error).message ?? e));
     } finally {
@@ -178,7 +208,7 @@ function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean 
     ratings.close();
     setSending(true);
     try {
-      await host.sendFollowUp(roundMessage(batch, ratings.ratingOf));
+      await host.sendFollowUp(roundMessage(batch, ratings.ratingOf, notesSentAtStart));
       setSent(true);
       persist({ sent: true });
     } catch (e) {
@@ -233,8 +263,9 @@ function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean 
         sent={sent}
         sending={sending}
         busyPills={busy}
-        onRemovePill={removeRule}
+        onResetPill={resetWeight}
         onNextBatch={nextBatch}
+        onSendNotes={() => void sendNotes(batch.notes ?? meta.criteria.notes ?? "")}
         onFullList={() => goBrowse("list")}
         onOpenSaved={() => goBrowse("saved")}
         onOpenHome={setDetails}
@@ -248,10 +279,10 @@ function Card({ output, fullscreen }: { output: ToolOutput; fullscreen: boolean 
         meta={meta}
         initialList={listKey === 0 && output.view === "list" ? (output as ListOutput) : null}
         initialSaved={output.view === "saved" ? (output as SavedOutput) : null}
-        busyRules={busy}
+        busyWeights={busy}
         onTab={(tab) => setScreen({ kind: "browse", tab })}
         onServerState={setMeta}
-        onRemoveRule={removeRule}
+        onResetWeight={resetWeight}
         onEditCriteria={() => {
           setFormError(null);
           setScreen({ kind: "form", editing: true, from: screen.tab });

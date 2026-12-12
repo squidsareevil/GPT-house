@@ -4,7 +4,8 @@
   Served at / by scripts/dev-widget.ts. Plain HTML/JS, no build step.
 
   - "Runs the model" with a tiny router: show_search_form on load (or when you type a search like
-    "beds 3 under 650k"), next_batch for "next batch"/"round"/"show me", show_saved for "saved",
+    "beds 3 under 650k"), next_batch for "next batch"/"round"/"show me" and the widget's
+    "Find homes. My notes: …" hand-off, show_saved for "saved",
     show_list for "list". Each model tool call appends a widget iframe.
   - Each widget iframe is /widget?slot=N. Before creating it, the harness POSTs its initial
     globals (toolOutput, widgetState, theme, displayMode, ...) to /api/slot, and the server
@@ -338,6 +339,8 @@ function parsePrefill(text) {
 /** Decide which tool the "model" calls for a user message. */
 function route(text) {
   const t = text.toLowerCase().trim();
+  // The widget's notes hand-off after start_search { defer_batch }: a real model would add weight_changes.
+  if (/^find homes\. my notes:/.test(t)) return { tool: "next_batch", args: {} };
   if (/^round \d+/.test(t) || /\b(next|new|another) (batch|round)\b/.test(t)) return { tool: "next_batch", args: {} };
   if (/\bsaved\b/.test(t)) return { tool: "show_saved", args: {} };
   if (/\bfull list\b|\blist\b/.test(t)) return { tool: "show_list", args: { sort: "best", page: 1 } };

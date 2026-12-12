@@ -11,12 +11,15 @@
  *  - Price follows sqft x a region price-per-sqft, nudged by age and finish quality.
  *  - Photos are small inline SVG illustrations (data: URIs, 16:10), one per room label the
  *    real provider produces ("front of structure", "kitchen", ...).
- *  - Each home has a hidden `brightness` (0..1). It lightens the interior illustrations and
- *    drives rankByImage(), standing in for Repliers' "natural light" image search.
+ *  - `attrs` follow the share of each flag in the real Austin pool (Dec 2026 dump), nudged
+ *    by home type, age and lot; descriptions are written from the kw_* / text flags and the
+ *    kw_* attrs are then read back with matchKeywords(), so the two always agree.
+ *  - ~15% are under contract (lastStatus "Sc" on Repliers).
  */
+import { matchKeywords, mentionsFireplace, mentionsHighCeilings, mentionsHomeOffice } from "../src/engine/keywords.js";
 import type { ListingProvider } from "../src/provider/ListingProvider.js";
 import { regionFor, getRegion, pointInPolygon } from "../src/regions.js";
-import type { HomeType, Listing, ListingPage, ListingPhoto, ListingQuery, QualityKey, RegionId } from "../src/types.js";
+import type { FlagAttr, HomeType, Listing, ListingAttrs, ListingPage, ListingPhoto, ListingQuery, QualityKey, RegionId } from "../src/types.js";
 import { HOME_TYPES, REGION_IDS } from "../src/types.js";
 
 // ---------------------------------------------------------------------------
@@ -241,42 +244,97 @@ const PAINTERS: Record<string, (l: Look) => string> = {
 };
 
 // ---------------------------------------------------------------------------
-// Description text
+// Attrs and description text
 // ---------------------------------------------------------------------------
 
-function describe(l: Listing, bright: number): string {
+/** Share of listings with each flag true in the real Austin pool (1,204 living listings). */
+const FLAG_SHARE: Readonly<Record<FlagAttr, number>> = {
+  primary_on_main: 0.62, private_pool: 0.14, covered_patio: 0.49, porch: 0.47, deck: 0.19,
+  floor_wood: 0.53, floor_tile: 0.75, floor_carpet: 0.41, floor_vinyl_laminate: 0.34,
+  stone_counters: 0.53, center_island: 0.32, high_ceilings: 0.4, primary_walk_in_closet: 0.3,
+  primary_double_vanity: 0.41, primary_walk_in_shower: 0.14, fireplace: 0.29, home_office: 0.38,
+  ext_brick: 0.32, ext_stone: 0.26, ext_hardiplank: 0.35, ext_stucco: 0.19, ext_wood: 0.31,
+  view_trees: 0.22, view_hill_country: 0.1, view_city: 0.14, view_water: 0.06,
+  lot_large_trees: 0.25, lot_greenbelt: 0.09, lot_cul_de_sac: 0.09, lot_corner: 0.12, lot_private: 0.1,
+  amen_pool: 0.24, amen_park_trails: 0.24, amen_dog_park: 0.12, amen_gated: 0.14, amen_gym: 0.09,
+  kw_natural_light: 0.4, kw_open_floor_plan: 0.35, kw_remodeled: 0.31, kw_chefs_kitchen: 0.17,
+  kw_new_construction: 0.08, kw_original_character: 0.09, kw_quiet_street: 0.09, kw_walkable: 0.12,
+  kw_guest_house: 0.08, kw_game_media_room: 0.16, kw_views: 0.21,
+};
+
+/** Share of listings where each non-text flag is unknown (null) in the real pool. */
+const NULL_SHARE: Partial<Record<FlagAttr, number>> = {
+  primary_on_main: 0.12, stone_counters: 0.1, center_island: 0.1, primary_walk_in_closet: 0.11,
+  primary_double_vanity: 0.11, primary_walk_in_shower: 0.11, covered_patio: 0.02, porch: 0.02, deck: 0.02,
+  ext_brick: 0.03, ext_stone: 0.03, ext_hardiplank: 0.03, ext_stucco: 0.03, ext_wood: 0.03,
+  view_trees: 0.03, view_hill_country: 0.03, view_city: 0.03, view_water: 0.03,
+  lot_large_trees: 0.03, lot_greenbelt: 0.03, lot_cul_de_sac: 0.03, lot_corner: 0.03, lot_private: 0.03,
+  amen_pool: 0.06, amen_park_trails: 0.06, amen_dog_park: 0.06, amen_gated: 0.06, amen_gym: 0.06,
+};
+
+/** One sentence per text flag, used only when the flag is on. */
+const TEXT_SENTENCES: Partial<Record<FlagAttr, string[]>> = {
+  kw_natural_light: ["Large windows fill the living area with natural light.", "The rooms are bright and airy all day.", "A sun-drenched breakfast nook faces east."],
+  kw_open_floor_plan: ["An open floor plan connects kitchen, dining and living.", "The open concept main level is made for hosting."],
+  kw_remodeled: ["The home was fully renovated last year.", "Bathrooms were recently remodeled with new tile.", "Updated lighting and paint throughout."],
+  kw_chefs_kitchen: ["A chef's kitchen anchors the home with a gas range and walk-in pantry.", "The gourmet kitchen has a six-burner range."],
+  kw_new_construction: ["New construction, never lived in.", "Built by a local builder with a transferable warranty."],
+  kw_original_character: ["Original hardwoods and built-ins keep its character.", "A true craftsman bungalow on a historic block.", "Mid-century lines and clerestory windows."],
+  kw_quiet_street: ["It sits on a quiet street lined with oaks.", "Tucked at the end of a cul-de-sac."],
+  kw_walkable: ["Walk to coffee shops, parks and restaurants.", "Steps from neighborhood shops and the trail."],
+  kw_guest_house: ["A detached casita works as a guest suite or rental.", "The backyard ADU has its own kitchenette."],
+  kw_game_media_room: ["A separate game room gives everyone space.", "A media room with blackout shades is wired for surround sound."],
+  kw_views: ["The back deck overlooks the greenbelt.", "Enjoy sweeping views of the hills from the living room."],
+  fireplace: ["A wood-burning fireplace warms the living room.", "Gather around the gas fireplace on winter nights."],
+  home_office: ["A dedicated home office sits off the entry.", "The front study makes a quiet workspace."],
+  high_ceilings: ["High ceilings make the main level feel open.", "Vaulted ceilings rise over the family room."],
+};
+
+const TEXT_FLAGS = Object.keys(TEXT_SENTENCES) as FlagAttr[];
+
+function describe(l: Listing, on: Set<FlagAttr>): string {
   const kind = l.home_type === "condo" ? "condo" : l.home_type === "townhome" ? "townhome" : "home";
-  const era = (l.year_built ?? 2000) < 1960 ? "classic" : (l.year_built ?? 2000) > 2010 ? "newer-construction" : "well-kept";
   const k = l.quality.kitchen ?? 3;
-  const parts = [
-    `Welcome to this ${era} ${l.beds}-bedroom ${kind} in ${l.neighborhood}.`,
-    k >= 4.5
-      ? "The kitchen was fully renovated with quartz counters, a gas range and soft-close cabinetry."
-      : k >= 3
-        ? "The kitchen is functional with good storage and room for a breakfast table."
-        : "The original kitchen is ready for your personal touch.",
-    bright > 0.6
-      ? "Large windows fill the open living area with natural light throughout the day."
-      : bright < 0.3
-        ? "Mature shade trees keep the living spaces cool through Austin summers."
-        : "The living room flows to a dining area that works well for hosting.",
-    l.facts.has_pool === "yes"
-      ? "Out back, a sparkling pool and patio make summer evenings easy."
-      : (l.lot_acres ?? 0) > 0.2
-        ? "The generous lot leaves space for a garden, play area or future ADU."
-        : "A low-maintenance yard means more time to enjoy the neighborhood.",
+  const parts = [`Welcome to this ${l.beds}-bedroom ${kind} in ${l.neighborhood}.`];
+  for (const f of TEXT_FLAGS) if (on.has(f)) parts.push(pick(TEXT_SENTENCES[f]!));
+  parts.push(
+    k >= 4.5 ? "The kitchen has quartz counters and soft-close cabinetry." : k >= 3 ? "The kitchen has good storage and room for a breakfast table." : "The kitchen is ready for your personal touch.",
+    l.attrs.private_pool ? "Out back, a pool and patio make summer evenings easy." : (l.lot_acres ?? 0) > 0.2 ? "The generous lot leaves space for a garden or play area." : "A low-maintenance yard means more time to enjoy the neighborhood.",
     `Minutes to ${pick(["Lady Bird Lake trails", "Barton Springs", "the Domain", "downtown", "Mueller Lake Park", "South Congress shops", "Zilker Park"])} and ${pick(["local coffee shops", "great schools", "neighborhood breweries", "food trucks", "MetroRail", "weekend farmers markets"])}.`,
     "Schedule a private showing today.",
-  ];
+  );
   return parts.join(" ");
+}
+
+/** Draw the flags (structured flags may be null) with a few realistic dependencies. */
+function drawFlags(type: HomeType, year: number, lotAcres: number, region: RegionId): Partial<Record<FlagAttr, boolean | null>> {
+  const p = (f: FlagAttr): number => {
+    let s = FLAG_SHARE[f];
+    const isCondo = type === "condo";
+    if (f === "private_pool") s = isCondo ? 0 : type === "townhome" ? 0.04 : region === "west" ? 0.35 : 0.16;
+    if (f.startsWith("amen_")) s = isCondo ? Math.min(0.9, s * 2.2) : s * 0.7;
+    if (f === "kw_new_construction") s = year >= 2023 ? 0.6 : 0.02;
+    if (f === "kw_original_character") s = year < 1960 ? 0.35 : 0.03;
+    if (f === "kw_guest_house") s = isCondo ? 0 : lotAcres > 0.2 ? 0.18 : 0.05;
+    if (f === "primary_on_main") s = type === "townhome" ? 0.25 : isCondo ? 0.85 : 0.62;
+    if (f === "lot_large_trees") s = year < 1990 ? 0.4 : 0.15;
+    if (f === "view_city") s = isCondo ? 0.45 : 0.08;
+    if (f === "view_hill_country") s = region === "west" ? 0.35 : 0.05;
+    if (f.startsWith("lot_") && isCondo) s *= 0.3;
+    return clamp(s, 0, 1);
+  };
+  const out: Partial<Record<FlagAttr, boolean | null>> = {};
+  for (const f of Object.keys(FLAG_SHARE) as FlagAttr[]) {
+    if (f.startsWith("kw_") || TEXT_FLAGS.includes(f)) continue; // written into the text, read back later
+    out[f] = chance(NULL_SHARE[f] ?? 0) ? null : chance(p(f));
+  }
+  for (const f of TEXT_FLAGS) out[f] = chance(p(f));
+  return out;
 }
 
 // ---------------------------------------------------------------------------
 // Listing generation
 // ---------------------------------------------------------------------------
-
-/** Hidden per-listing brightness for rankByImage (not part of Listing). */
-const BRIGHTNESS = new Map<string, number>();
 
 function placeIn(region: RegionId, hood: Hood): [number, number] {
   for (let i = 0; i < 60; i++) {
@@ -317,7 +375,9 @@ function makeListing(i: number, region: RegionId, now: number): Listing {
   const quality: Record<QualityKey, number | null> = {
     kitchen: q("kitchen", 0.8),
     bathroom: q("bathroom", 0.8),
+    bedroom: q("bedroom", 0.7),
     living: q("living", 0.6),
+    dining: chance(0.55) ? null : q("dining", 0.7), // dining is rated on ~40% of real listings
     exterior: q("exterior", 0.7),
     overall: q("overall", 0.3),
   };
@@ -327,29 +387,38 @@ function makeListing(i: number, region: RegionId, now: number): Listing {
 
   const days_on_market = int(0, 89);
   const list_date = new Date(now - days_on_market * 86_400_000).toISOString();
-  const has_pool = home_type === "house" && chance(region === "west" ? 0.35 : 0.12);
   const id = `FX${String(1000 + i)}`;
-  const bright = round2(rand());
-  BRIGHTNESS.set(id, bright);
+  const flags = drawFlags(home_type, year_built, lot_acres, region);
+  const has_pool = flags.private_pool === true;
+  const bright = flags.kw_natural_light ? between(0.65, 1) : between(0, 0.6); // illustration only
+  const half_baths = home_type === "condo" ? (chance(0.2) ? 1 : 0) : chance(0.45) ? 1 : 0;
+  const stories = flags.primary_on_main === null ? null : home_type === "condo" ? 1 : home_type === "townhome" ? (chance(0.7) ? 2 : 3) : chance(0.55) ? 1 : 2;
+  const garage_spaces = chance(0.2) ? null : home_type === "condo" ? (chance(0.5) ? 1 : 0) : int(0, 3);
+  const hoa_fee = home_type === "condo" ? (chance(0.05) ? null : int(250, 650)) : home_type === "townhome" ? int(80, 300) : chance(0.45) ? int(30, 120) : 0;
 
   const facts: Listing["facts"] = {
     has_pool: has_pool ? "yes" : "no",
     pool: has_pool ? "In Ground" : null,
-    garage_spaces: home_type === "condo" ? (chance(0.5) ? 1 : 0) : int(0, 3),
-    hoa_fee_monthly: home_type === "condo" ? int(250, 650) : home_type === "townhome" ? int(80, 300) : chance(0.2) ? int(30, 120) : null,
-    flooring: pick(["Wood", "Tile, Wood", "Carpet, Tile", "Vinyl", "Concrete", "Wood, Tile"]),
+    garage_spaces,
+    hoa_fee_monthly: hoa_fee,
+    half_baths,
+    flooring: [flags.floor_wood && "Wood", flags.floor_tile && "Tile", flags.floor_carpet && "Carpet", flags.floor_vinyl_laminate && "Vinyl"].filter(Boolean).join(", ") || "Concrete",
     heating: pick(["Central, Natural Gas", "Central, Electric", "Heat Pump"]),
     cooling: pick(["Central Air", "Central Air, Ceiling Fan(s)"]),
     roof: pick(["Composition", "Metal", "Shingle"]),
     foundation: pick(["Slab", "Pillar/Post/Pier"]),
-    fireplaces: chance(0.4) ? 1 : 0,
+    fireplaces: flags.fireplace ? 1 : 0,
     appliances: pick(["Dishwasher, Range, Refrigerator", "Gas Range, Dishwasher, Microwave", "Built-In Oven, Cooktop, Disposal"]),
-    view: pick([null, "Trees/Woods", "Neighborhood", "Hill Country", "City"]),
+    view: [flags.view_trees && "Trees/Woods", flags.view_hill_country && "Hill Country", flags.view_city && "City", flags.view_water && "Lake"].filter(Boolean).join(", ") || "None",
     lot_sqft: Math.round(lot_acres * 43_560),
-    lot_features: pick(["Trees-Large (Over 40 Ft)", "Level", "Back Yard, Front Yard", "Sloped"]),
+    lot_features: [flags.lot_large_trees && "Trees-Large (Over 40 Ft)", flags.lot_greenbelt && "Greenbelt", flags.lot_cul_de_sac && "Cul-De-Sac", flags.lot_corner && "Corner Lot", flags.lot_private && "Private", "Back Yard"].filter(Boolean).join(", "),
     price_per_sqft: Math.round(price / sqft),
     days_on_market,
   };
+
+  const estimate_value = Math.round((price * between(0.9, 1.08)) / 1000) * 1000;
+  const original_price = chance(0.3) ? Math.round((price * between(1.02, 1.12)) / 5000) * 5000 : price;
+  const attrs: ListingAttrs = { ...flags, half_baths, stories, garage_spaces, hoa_fee, estimate_value, original_price, days_on_market };
 
   const look: Look = { bright, q: quality.kitchen ?? base, bodyHue: rand() * 360, accentHue: rand() * 360, type: home_type, pool: has_pool };
   const rooms = ["front of structure", "kitchen", "living room"];
@@ -382,9 +451,17 @@ function makeListing(i: number, region: RegionId, now: number): Listing {
     photos,
     description: "",
     facts,
-    image_score: null,
+    attrs,
+    under_contract: chance(0.15),
   };
-  listing.description = describe(listing, bright);
+  const on = new Set((Object.keys(flags) as FlagAttr[]).filter((f) => flags[f] === true));
+  listing.description = describe(listing, on);
+  // Read the text flags back the way normalize() does, so text and attrs always agree.
+  Object.assign(attrs, matchKeywords(listing.description), {
+    fireplace: !!flags.fireplace || mentionsFireplace(listing.description),
+    home_office: mentionsHomeOffice(listing.description),
+    high_ceilings: mentionsHighCeilings(listing.description),
+  });
   return listing;
 }
 
@@ -418,7 +495,6 @@ export class FixtureProvider implements ListingProvider {
     const regions = new Set(q.regions?.length ? q.regions : REGION_IDS);
     const types = new Set(q.home_types?.length ? q.home_types : HOME_TYPES);
     const excluded = new Set((q.exclude_neighborhoods ?? []).map((n) => n.trim().toLowerCase()));
-    const qm = q.quality_min ?? {};
     return this.listings.filter((l) => {
       if (q.price_min != null && l.price < q.price_min) return false;
       if (q.price_max != null && l.price > q.price_max) return false;
@@ -431,16 +507,11 @@ export class FixtureProvider implements ListingProvider {
       if (!l.region || !regions.has(l.region)) return false;
       if (!l.home_type || !types.has(l.home_type)) return false;
       if (l.neighborhood && excluded.has(l.neighborhood.toLowerCase())) return false;
-      for (const k of Object.keys(qm) as QualityKey[]) {
-        const min = qm[k];
-        if (min != null && min > 0 && (l.quality[k] == null || (l.quality[k] as number) < min)) return false;
-      }
       return true;
     });
   }
 
   async search(q: ListingQuery): Promise<ListingPage> {
-    if (q.rank_by_image?.trim()) return this.rankByImage(q.rank_by_image, q);
     // Newest first, like the Repliers default sort.
     const all = this.filter(q).sort((a, b) => (a.days_on_market ?? 0) - (b.days_on_market ?? 0) || a.id.localeCompare(b.id));
     const size = Math.max(1, Math.floor(q.page_size ?? 100));
@@ -454,21 +525,6 @@ export class FixtureProvider implements ListingProvider {
     };
   }
 
-  /**
-   * Stand-in for Repliers image search: ignores `text` and ranks by the hidden brightness,
-   * top 50 only, single page (Repliers has no page 2 for image search).
-   */
-  async rankByImage(_text: string, q: ListingQuery): Promise<ListingPage> {
-    if ((q.page ?? 1) > 1) return { listings: [], page: q.page ?? 1, num_pages: 1, total: 0, cached: false };
-    const size = Math.min(50, Math.max(1, Math.floor(q.page_size ?? 50)));
-    const ranked = this.filter(q)
-      .map((l) => ({ l, b: BRIGHTNESS.get(l.id) ?? 0 }))
-      .sort((a, b) => b.b - a.b || a.l.id.localeCompare(b.l.id))
-      .slice(0, size)
-      .map(({ l, b }) => ({ ...copy(l), image_score: round2(0.4 + b * 0.5) }));
-    return { listings: ranked, page: 1, num_pages: 1, total: ranked.length, cached: false };
-  }
-
   async getListing(id: string): Promise<Listing | null> {
     const l = this.byId.get(id);
     return l ? copy(l) : null;
@@ -477,5 +533,5 @@ export class FixtureProvider implements ListingProvider {
 
 /** Fresh copy so the session layer can mutate freely. */
 function copy(l: Listing): Listing {
-  return { ...l, quality: { ...l.quality }, photos: l.photos.map((p) => ({ ...p })), facts: { ...l.facts } };
+  return { ...l, quality: { ...l.quality }, photos: l.photos.map((p) => ({ ...p })), facts: { ...l.facts }, attrs: { ...l.attrs } };
 }

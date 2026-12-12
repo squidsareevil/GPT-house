@@ -44,11 +44,11 @@ try {
   ok(`tools/list: ${tools.tools.length} tools (${tools.tools.map((t) => t.name).join(", ")})`);
 
   const res = await client.listResources();
-  const widget = res.resources.find((r) => r.uri === "ui://widget/home-finder.html");
+  const widget = res.resources.find((r) => r.uri.startsWith("ui://widget/home-finder"));
   if (widget) ok(`resources/list: ${widget.uri} (${widget.mimeType})`);
-  else bad("resources/list has no ui://widget/home-finder.html");
+  else bad("resources/list has no ui://widget/home-finder-*.html");
 
-  const read = await client.readResource({ uri: "ui://widget/home-finder.html" });
+  const read = await client.readResource({ uri: widget?.uri ?? "ui://widget/home-finder.html" });
   const html = (read.contents[0] as { text?: string })?.text ?? "";
   if (html.includes('id="root"')) ok(`resources/read: widget HTML, ${Math.round(html.length / 1024)} KB`);
   else bad(`resources/read returned ${html.length} chars that don't look like the built widget`);

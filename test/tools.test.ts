@@ -34,11 +34,12 @@ function pool(n: number): Listing[] {
     property_type_label: "Single Family Residence",
     list_date: new Date(NOW - i * 86_400_000).toISOString(),
     days_on_market: i,
-    quality: { kitchen: 2 + (i % 4), bathroom: 3, living: 3, exterior: 3, overall: 2.5 + (i % 3) },
+    quality: { kitchen: 2 + (i % 4), bathroom: 3, bedroom: 3, living: 3, dining: null, exterior: 3, overall: 2.5 + (i % 3) },
     photos: [{ url: `https://cdn.repliers.io/sample/T${i}.jpg`, room: "front of structure" }],
     description: "A".repeat(400),
     facts: { has_pool: "no" },
-    image_score: null,
+    attrs: { stone_counters: i % 2 === 0, private_pool: i % 7 === 0, half_baths: i % 2, kw_natural_light: i % 3 === 0 },
+    under_contract: i % 10 === 9,
   }));
 }
 
@@ -66,11 +67,6 @@ class FakeProvider implements ListingProvider {
       total: all.length,
       cached: false,
     };
-  }
-  async rankByImage(text: string, q: ListingQuery): Promise<ListingPage> {
-    this.calls.push({ kind: "image", q });
-    const all = this.filter(q).slice(0, 50).map((l, i) => ({ ...l, image_score: 0.7 - i * 0.001 }));
-    return { listings: all, page: 1, num_pages: 1, total: all.length, cached: false };
   }
   async getListing(id: string): Promise<Listing | null> {
     this.calls.push({ kind: "get", q: {} });
@@ -110,10 +106,10 @@ describe("tools", () => {
     const meta = (n: string) => tools.find((t) => t.name === n)!._meta as Record<string, any>;
     expect(meta("start_search").ui.visibility).toEqual(["app"]);
     expect(meta("record_feedback").ui.visibility).toEqual(["app"]);
-    expect(meta("next_batch").ui.resourceUri).toBe("ui://widget/home-finder.html");
-    expect(meta("next_batch")["openai/outputTemplate"]).toBe("ui://widget/home-finder.html");
+    expect(meta("next_batch").ui.resourceUri).toMatch(/^ui:\/\/widget\/home-finder-[0-9a-f]{8}\.html$/);
+    expect(meta("next_batch")["openai/outputTemplate"]).toMatch(/^ui:\/\/widget\/home-finder-[0-9a-f]{8}\.html$/);
 
-    const r = await client.readResource({ uri: "ui://widget/home-finder.html" });
+    const r = await client.readResource({ uri: meta("next_batch").ui.resourceUri });
     const c = r.contents[0] as Record<string, any>;
     expect(c.mimeType).toBe("text/html;profile=mcp-app");
     expect(c._meta.ui.csp.resourceDomains).toContain("https://cdn.repliers.io");
@@ -150,38 +146,51 @@ describe("tools", () => {
     expect(provider.calls).toHaveLength(1);
   });
 
-  it("chips become rules immediately; likes are saved; bad chips are rejected", async () => {
+  it("chips nudge weights immediately (never filter); likes are saved; bad chips are rejected", async () => {
     const s = (await call("u", "start_search", { criteria: {} })).structuredContent;
+    expect(s.contract_version).toBe("2.0.0");
+    expect(s.homes.every((h: any) => !h.under_contract)).toBe(true);
     const [a, b] = s.homes;
     const fa = await call("u", "record_feedback", { listing_id: a.listing_id, round: 1, verdict: "like", chips: ["Good size"] });
-    expect(fa.structuredContent.learned.some((r: any) => r.attribute === "sqft")).toBe(true);
+    const sq = fa.structuredContent.learned.find((w: any) => w.feature === "sqft");
+    expect(sq.weight).toBeCloseTo(0.5, 5);
+    expect(fa.structuredContent.pills[0].id).toBe("sqft");
     await call("u", "record_feedback", { listing_id: b.listing_id, round: 1, verdict: "pass", chips: ["Too old"] });
     const bad = await call("u", "record_feedback", { listing_id: b.listing_id, verdict: "pass", chips: ["Great kitchen"] });
     expect(bad.isError).toBe(true);
+    // The bad call didn't wipe b's earlier chip
+    const st = (await call("u", "update_preferences", {})).structuredContent;
+    expect(st.learned.some((w: any) => w.feature === "year_built")).toBe(true);
 
     const saved = await call("u", "show_saved", {});
     expect(saved.structuredContent.homes.map((h: any) => h.listing_id)).toEqual([a.listing_id]);
     expect(saved.structuredContent.homes[0].chips).toEqual(["Good size"]);
 
-    // Next batch's close homes respect the rules (built after the passed home, sqft >= 90% of liked)
+    // Soft: the pool isn't shrunk, the next batch still has 3 and pool_remaining barely moves
     const next = (await call("u", "next_batch", {})).structuredContent;
-    const yearRule = next.learned.find((r: any) => r.attribute === "year_built");
-    for (const h of next.homes.filter((h: any) => h.slot === "close" && !h.stretch_reason)) {
-      expect(h.year_built).toBeGreaterThan(yearRule.value);
-    }
+    expect(next.homes).toHaveLength(3);
+    expect(next.pool_remaining).toBeGreaterThan(s.pool_remaining - 5);
+    expect(next.homes[0].top_factors.length).toBeGreaterThan(0);
 
-    // Clearing the like removes its rule and the saved home
+    // A like with no chips adds slight implicit nudges; clearing removes them and the saved home
+    const c = next.homes[0];
+    const imp = (await call("u", "record_feedback", { listing_id: c.listing_id, verdict: "like", chips: [] })).structuredContent;
+    expect(imp.learned.some((w: any) => w.reasons.some((r: string) => r.includes(c.address)))).toBe(true);
     const cleared = await call("u", "record_feedback", { listing_id: a.listing_id, verdict: "clear" });
-    expect(cleared.structuredContent.learned.some((r: any) => r.attribute === "sqft")).toBe(false);
-    expect((await call("u", "show_saved", {})).structuredContent.homes).toHaveLength(0);
+    expect(cleared.structuredContent.learned.some((w: any) => w.feature === "sqft" && w.reasons.some((r: string) => r.includes("Good size")))).toBe(false);
+    expect((await call("u", "show_saved", {})).structuredContent.homes.map((h: any) => h.listing_id)).toEqual([c.listing_id]);
   });
 
-  it("light chips trigger the one-time image ranking", async () => {
-    const s = (await call("u", "start_search", { criteria: {} })).structuredContent;
-    await call("u", "record_feedback", { listing_id: s.homes[0].listing_id, verdict: "like", chips: ["Bright and airy"] });
-    await call("u", "next_batch", {});
-    await call("u", "next_batch", {});
-    expect(provider.calls.filter((c) => c.kind === "image")).toHaveLength(1);
+  it("form notes: start_search defers batch 1, then next_batch applies starting weights", async () => {
+    const r = await call("u", "start_search", { criteria: { notes: "pool please" }, defer_batch: true });
+    expect(r.structuredContent.homes).toHaveLength(0);
+    expect(r.structuredContent.waiting_for_model).toBe(true);
+    expect(r.structuredContent.round).toBe(0);
+    const b = await call("u", "next_batch", { weight_changes: [{ feature: "private_pool", delta: 1, reason: "wants a pool" }] });
+    expect(b.structuredContent.round).toBe(1);
+    expect(b.structuredContent.homes).toHaveLength(3);
+    expect(b.structuredContent.learned[0]).toMatchObject({ feature: "private_pool", direction: "more" });
+    expect(provider.calls).toHaveLength(1);
   });
 
   it("users are isolated by openai/subject", async () => {
@@ -194,19 +203,32 @@ describe("tools", () => {
     expect(nb.isError).toBe(true);
   });
 
-  it("model rules via next_batch and removals via update_preferences", async () => {
+  it("model weight changes via next_batch, reset via update_preferences", async () => {
     await call("u", "start_search", { criteria: {} });
     const r = await call("u", "next_batch", {
-      rule_updates: { add: [{ attribute: "sqft", op: ">=", value: 2000 }, { attribute: "note", op: "boost", value: "near coffee" }] },
+      weight_changes: [
+        { feature: "sqft", delta: 0.5, reason: "wants space" },
+        { feature: "neighborhood:Mueller", delta: 0.5, reason: "likes Mueller" },
+      ],
     });
     const s = r.structuredContent;
-    expect(s.learned.map((x: any) => x.attribute).sort()).toEqual(["note", "sqft"]);
-    for (const h of s.homes.filter((h: any) => h.slot === "close" && !h.stretch_reason)) expect(h.sqft).toBeGreaterThanOrEqual(2000);
-    const id = s.learned.find((x: any) => x.attribute === "sqft").id;
-    const up = await call("u", "update_preferences", { remove: [id] });
-    expect(up.structuredContent.learned.map((x: any) => x.attribute)).toEqual(["note"]);
-    const bad = await call("u", "next_batch", { rule_updates: { add: [{ attribute: "sqft", op: "not", value: 1 }] } });
-    expect(bad.isError).toBe(true);
+    expect(s.learned.map((w: any) => w.feature).sort()).toEqual(["neighborhood:Mueller", "sqft"]);
+    expect(r.content[0].text).toContain("sqft +0.50");
+    const up = await call("u", "update_preferences", { reset: ["sqft"] });
+    expect(up.structuredContent.learned.map((w: any) => w.feature)).toEqual(["neighborhood:Mueller"]);
+    const tooBig = await call("u", "next_batch", { weight_changes: [{ feature: "sqft", delta: 2, reason: "x" }] });
+    expect(tooBig.isError).toBe(true);
+    const unknown = await call("u", "next_batch", { weight_changes: [{ feature: "moat", delta: 0.5, reason: "x" }] });
+    expect(unknown.isError).toBe(true);
+  });
+
+  it("refills from the next page only when the pool runs low", async () => {
+    _resetStore();
+    await connect(pool(260));
+    await call("u", "start_search", { criteria: {} });
+    for (let r = 2; r <= 30; r++) await call("u", "next_batch", {});
+    expect(provider.calls.length).toBeGreaterThan(1);
+    expect(provider.calls[1].q.page).toBe(2);
   });
 
   it("changing hard criteria re-queries on the next batch", async () => {

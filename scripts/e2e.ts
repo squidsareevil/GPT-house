@@ -19,7 +19,8 @@ async function call(subject: string, name: string, args: Record<string, unknown>
   return r;
 }
 const brief = (h: Any) =>
-  `${h.slot ?? "-"} ${h.address} $${h.price} ${h.beds}bd ${h.sqft}sqft ${h.year_built} | ${h.stretch_reason ?? ""} | ${h.why}`;
+  `${h.slot ?? "-"} ${h.address} $${h.price} ${h.beds}bd ${h.sqft}sqft ${h.year_built} | ${h.stretch_reason ?? ""} | ${h.why} | top: ${(h.top_factors ?? []).map((f: Any) => f.feature).join(",")}`;
+const pillText = (p: Any[]) => p.map((x: Any) => `${x.label} (${x.weight > 0 ? "+" : ""}${x.weight.toFixed(2)})`).join(" | ");
 
 const tools = await client.listTools();
 console.log("tools:", tools.tools.map((t) => `${t.name}${(t._meta as Any)?.ui?.resourceUri ? "*" : ""}`).join(", "));
@@ -31,7 +32,15 @@ const B = "user-b";
 const form = await call(A, "show_search_form", { prefill: { beds_min: 3, price_max: 650000 } });
 console.log("form criteria:", JSON.stringify(form.structuredContent.criteria));
 
-let b = await call(A, "start_search", { criteria: form.structuredContent.criteria });
+// The notes flow: the widget defers batch 1, then the model calls next_batch with weight changes.
+const deferred = await call(A, "start_search", { criteria: form.structuredContent.criteria, defer_batch: true });
+console.log("deferred:", deferred.structuredContent.waiting_for_model, deferred.structuredContent.homes.length, "homes");
+let b = await call(A, "next_batch", {
+  weight_changes: [
+    { feature: "lot_size", delta: 0.5, reason: "Notes: wants a big yard for the dog" },
+    { feature: "year_built", delta: 0.25, reason: "Notes: prefers newer homes" },
+  ],
+});
 let s = b.structuredContent;
 console.log(`\nA round ${s.round} search ${s.search_id} pool_remaining ${s.pool_remaining}`);
 s.homes.forEach((h: Any) => console.log("  " + brief(h)));
@@ -43,12 +52,14 @@ const fb = await call(A, "record_feedback", {
   listing_id: h2.listing_id,
   round: 1,
   verdict: "pass",
-  chips: ["Too old", "Too dark"],
+  chips: ["Too old", "Dated kitchen"],
   note: "busy street",
 });
-console.log("pills after feedback:", fb.structuredContent.pills.map((p: Any) => p.label).join(" | "));
+console.log("pills after feedback:", pillText(fb.structuredContent.pills));
 
-b = await call(A, "next_batch", { rule_updates: { add: [{ attribute: "note", op: "boost", value: "quiet street" }] } });
+b = await call(A, "next_batch", {
+  weight_changes: [{ feature: "kw_quiet_street", delta: 0.5, reason: "Passed a home on a busy street" }],
+});
 s = b.structuredContent;
 console.log(`\nA round ${s.round} pool_remaining ${s.pool_remaining} low=${s.running_low}`);
 s.homes.forEach((h: Any) => console.log("  " + brief(h)));
@@ -58,13 +69,12 @@ console.log("content:", b.content[0].text);
 // B is isolated from A
 const bb = await call(B, "start_search", { criteria: { regions: ["east"] } });
 console.log(
-  `\nB round ${bb.structuredContent.round}, rules ${bb.structuredContent.learned.length}, regions`,
+  `\nB round ${bb.structuredContent.round}, weights ${bb.structuredContent.learned.length}, regions`,
   bb.structuredContent.homes.map((h: Any) => h.region).join(","),
 );
 
-// Remove a pill, change criteria
-const rid = s.learned.find((r: Any) => r.attribute === "year_built")?.id;
-const up = await call(A, "update_preferences", { remove: rid ? [rid] : [], criteria: { price_max: 750000 } });
+// Reset a weight (the pill's ×), change criteria
+const up = await call(A, "update_preferences", { reset: ["year_built"], criteria: { price_max: 750000 } });
 console.log("\nupdate:", up.content[0].text);
 b = await call(A, "next_batch");
 console.log(`A round ${b.structuredContent.round}:`);

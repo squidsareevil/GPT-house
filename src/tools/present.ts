@@ -2,13 +2,13 @@
  * Builds the structuredContent shapes documented in docs/tool-contract.md.
  * Keep this file and the contract doc in sync: the widget codes against them.
  */
-import { learnedSummary, pills, type Pill } from "../engine/summary.js";
+import { currentWeights, learnedSummary, pills, type Pill } from "../engine/summary.js";
 import { regionsForWidget } from "../regions.js";
 import type { SearchState } from "../session/store.js";
-import type { Criteria, Listing, PickedHome, Rule, Slot } from "../types.js";
+import type { Criteria, Listing, PickedHome, Slot, TopFactor, Weight } from "../types.js";
 import { LIKE_CHIPS, PASS_CHIPS } from "../types.js";
 
-export const CONTRACT_VERSION = "1.0.0";
+export const CONTRACT_VERSION = "2.0.0";
 export const DESCRIPTION_MAX = 300;
 export const LIST_PAGE_SIZE = 24;
 
@@ -38,6 +38,10 @@ export interface HomeCard {
   slot: Slot | null;
   stretch_reason: string | null;
   why: string | null;
+  /** Batch and list: the features adding most to this home's score, best first. */
+  top_factors: TopFactor[];
+  /** Active but under contract. Never in rounds; badged in the list. */
+  under_contract: boolean;
   /** The user's rating so far. */
   rating: "like" | "pass" | null;
   chips: string[];
@@ -53,7 +57,8 @@ export interface CommonState {
   search_id: string | null;
   round: number;
   criteria: Criteria;
-  learned: Rule[];
+  /** Every non-zero weight, largest first (fullscreen rail). */
+  learned: Weight[];
   pills: Pill[];
   learned_summary: string;
   saved_count: number;
@@ -67,7 +72,12 @@ function cut(s: string, n = DESCRIPTION_MAX): string {
   return `${(sp > n * 0.6 ? slice.slice(0, sp) : slice).trimEnd()}…`;
 }
 
-export function homeCard(l: Listing, search: SearchState | null, pick?: PickedHome, fullDescription = false): HomeCard {
+export function homeCard(
+  l: Listing,
+  search: SearchState | null,
+  pick?: Partial<Pick<PickedHome, "slot" | "stretch_reason" | "why" | "top_factors">>,
+  fullDescription = false,
+): HomeCard {
   const rating = search?.ratings.get(l.id) ?? null;
   const shown = search?.shown.has(l.id) ?? false;
   return {
@@ -92,6 +102,8 @@ export function homeCard(l: Listing, search: SearchState | null, pick?: PickedHo
     slot: pick?.slot ?? null,
     stretch_reason: pick?.stretch_reason ?? null,
     why: pick?.why ?? null,
+    top_factors: pick?.top_factors ?? [],
+    under_contract: l.under_contract,
     rating: rating?.verdict ?? null,
     chips: rating?.chips ?? [],
     note: rating?.note ?? null,
@@ -101,7 +113,7 @@ export function homeCard(l: Listing, search: SearchState | null, pick?: PickedHo
 }
 
 export function common(view: View, search: SearchState | null, criteria?: Criteria): CommonState {
-  const rules = search?.rules ?? [];
+  const weights = currentWeights(search?.events ?? []);
   let saved = 0;
   if (search) for (const r of search.ratings.values()) if (r.verdict === "like") saved++;
   return {
@@ -110,9 +122,9 @@ export function common(view: View, search: SearchState | null, criteria?: Criter
     search_id: search?.id ?? null,
     round: search?.round ?? 0,
     criteria: criteria ?? search!.criteria,
-    learned: rules,
-    pills: pills(rules),
-    learned_summary: learnedSummary(rules),
+    learned: weights,
+    pills: pills(weights),
+    learned_summary: learnedSummary(weights),
     saved_count: saved,
     chip_options: { like: LIKE_CHIPS, pass: PASS_CHIPS },
   };
@@ -129,7 +141,7 @@ export function formExtras() {
 /** One-line plain-text summary for the model (`content`). Keep it short; the card shows the rest. */
 export function batchText(search: SearchState, homes: HomeCard[], runningLow: boolean): string {
   const lines = homes.map((h) => `- ${h.address} (${h.slot === "stretch" ? "stretch" : "close match"}, id ${h.listing_id})`);
-  const learned = search.rules.length ? `Learned so far: ${learnedSummary(search.rules)}` : "Nothing learned yet.";
+  const learned = weightsText(currentWeights(search.events));
   return [
     `Round ${search.round} for search ${search.id}. The card shows these homes; don't repeat their details:`,
     ...lines,
@@ -138,4 +150,11 @@ export function batchText(search: SearchState, homes: HomeCard[], runningLow: bo
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/** Current weights for the model, so later turns can reason about them (feature ids included). */
+export function weightsText(weights: Weight[]): string {
+  if (!weights.length) return "No weights yet.";
+  const top = weights.slice(0, 8).map((w) => `${w.feature} ${w.weight > 0 ? "+" : ""}${w.weight.toFixed(2)} (${w.reasons[0] ?? w.label})`);
+  return `Current weights: ${top.join("; ")}.`;
 }
