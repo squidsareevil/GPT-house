@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from "preact/hooks";
 import type { DetailsOutput, HomeCard, HomeDetails, QualityKey } from "../contract";
-import { HOME_TYPE_LABEL, int, money, moneyFull, placeLine, qualityWord, specLine } from "../format";
+import { HOME_TYPE_LABEL, int, money, moneyFull, placeLine, QUALITY_WORDS, qualityLevel, qualityWord, specLine } from "../format";
 import { callTool } from "../host";
 import { useRatings } from "../ratings";
 import { FeedbackPanel } from "./FeedbackPanel";
@@ -90,8 +90,10 @@ export function Details({ home, round, backLabel, onBack }: Props) {
             return (
               <li key={k}>
                 <span>{label}</span>
-                <span class="quality__bar" aria-hidden>
-                  <span style={{ width: q == null ? "0%" : `${Math.min(100, (q / 6) * 100)}%` }} />
+                <span class="quality__steps" aria-hidden>
+                  {QUALITY_WORDS.map((w, i) => (
+                    <span key={w} class={i < (qualityLevel(q) ?? 0) ? "is-on" : ""} />
+                  ))}
                 </span>
                 <span class="muted">{qualityWord(q) ?? "Not rated"}</span>
               </li>

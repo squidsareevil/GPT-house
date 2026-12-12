@@ -70,13 +70,21 @@ export function criteriaLines(c: Criteria): string[] {
 }
 
 /** Quality score 0..6 as a word. */
-export function qualityWord(q: number | null | undefined): string | null {
+export const QUALITY_WORDS = ["Poor", "Below average", "Average", "Good", "Excellent"] as const;
+
+/** Repliers' 0-6 room score as a 1-5 step (Poor..Excellent); null when not rated. */
+export function qualityLevel(q: number | null | undefined): number | null {
   if (q == null) return null;
-  if (q >= 5) return "Excellent";
-  if (q >= 4) return "Good";
-  if (q >= 3) return "Average";
-  if (q >= 2) return "Below average";
-  return "Poor";
+  if (q >= 5) return 5;
+  if (q >= 4) return 4;
+  if (q >= 3) return 3;
+  if (q >= 2) return 2;
+  return 1;
+}
+
+export function qualityWord(q: number | null | undefined): string | null {
+  const l = qualityLevel(q);
+  return l == null ? null : QUALITY_WORDS[l - 1];
 }
 
 /** "front of structure" -> "Front of structure" */
