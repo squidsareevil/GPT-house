@@ -1,8 +1,8 @@
 /** Widget logic that doesn't need a DOM: the follow-up message and display formatting. */
 import { describe, expect, it } from "vitest";
 import type { BatchOutput, HomeCard } from "../web/src/contract";
-import { roundMessage } from "../web/src/followup";
-import { criteriaLines, money, priceRange, specLine } from "../web/src/format";
+import { notesMessage, roundMessage } from "../web/src/followup";
+import { criteriaLines, money, pillParts, priceRange, specLine, strengthLevel, weightLean } from "../web/src/format";
 
 const home = (id: string, address: string): HomeCard =>
   ({ listing_id: id, address, chips: [], note: null, rating: null }) as unknown as HomeCard;
@@ -25,6 +25,41 @@ describe("roundMessage", () => {
     expect(roundMessage(batch(1, "walkable, big trees"), () => null)).toBe(
       'Round 1: No ratings this round. From my search form: "walkable, big trees". Show me the next batch.',
     );
+  });
+
+  it("leaves the notes out when they were already sent at search start (defer_batch)", () => {
+    expect(roundMessage(batch(1, "walkable, big trees"), () => null, true)).toBe("Round 1: No ratings this round. Show me the next batch.");
+  });
+
+  it("never repeats the form's notes after round 1", () => {
+    expect(roundMessage(batch(2, "walkable"), () => null)).toBe("Round 2: No ratings this round. Show me the next batch.");
+  });
+});
+
+describe("notesMessage", () => {
+  it("hands the form's notes to the model in one plain line", () => {
+    expect(notesMessage("home office, big trees")).toBe('Find homes. My notes: "home office, big trees".');
+  });
+
+  it("flattens newlines and inner quotes", () => {
+    expect(notesMessage('  a "quiet" street\n\nnear parks ')).toBe(`Find homes. My notes: "a 'quiet' street near parks".`);
+  });
+});
+
+describe("learned weights", () => {
+  it("splits pill labels into sign and text, toned by the weight", () => {
+    expect(pillParts({ label: "+ Updated kitchens", weight: 1.2 })).toEqual({ sign: "+", text: "Updated kitchens", tone: "like" });
+    expect(pillParts({ label: "− Older homes", weight: -0.5 })).toEqual({ sign: "−", text: "Older homes", tone: "pass" });
+    expect(pillParts({ label: "Mueller", weight: -1 })).toEqual({ sign: "−", text: "Mueller", tone: "pass" });
+  });
+
+  it("maps strength to 1-3 dots", () => {
+    expect([strengthLevel("slight"), strengthLevel("strong"), strengthLevel("very strong")]).toEqual([1, 2, 3]);
+  });
+
+  it("describes a weight's lean for the rail", () => {
+    expect(weightLean({ feature: "kitchen_quality", direction: "more", strength: "strong" })).toBe("Prefer more · strong");
+    expect(weightLean({ feature: "neighborhood:Mueller", direction: "less", strength: "slight" })).toBe("Less keen on this area · slight");
   });
 });
 

@@ -4,7 +4,7 @@
  * Three layers, each with its own types:
  *   1. Provider layer  (src/provider)  -> `Listing`, `ListingQuery`, `ListingPage`
  *      Only this layer knows about Repliers. Everything above it sees `Listing`.
- *   2. Engine layer    (src/engine)    -> `Criteria`, `Rule`, scoring and batch picking
+ *   2. Engine layer    (src/engine)    -> `Criteria`, `WeightEvent`/`Weight`, scoring and batch picking
  *   3. Tool layer      (src/tools)     -> `structuredContent` shapes in docs/tool-contract.md
  */
 
@@ -28,7 +28,7 @@ export interface Criteria {
   baths_min?: number | null;
   /** Defaults to all 3 home types. */
   home_types: HomeType[];
-  /** The free-text box. Not scored directly; the model turns it into rules. */
+  /** The free-text box. Not scored directly; the model turns it into weight events. */
   notes?: string | null;
 }
 
@@ -37,7 +37,7 @@ export interface Criteria {
 // ---------------------------------------------------------------------------
 
 /** Room-quality scale used everywhere: Repliers' quantitative score, 0 (poor) to ~6 (excellent). */
-export type QualityKey = "kitchen" | "bathroom" | "living" | "exterior" | "overall";
+export type QualityKey = "kitchen" | "bathroom" | "bedroom" | "living" | "dining" | "exterior" | "overall";
 
 export interface ListingPhoto {
   /** Absolute URL on cdn.repliers.io. The widget loads it directly. */
@@ -75,8 +75,141 @@ export interface Listing {
   description: string;
   /** Misc facts for get_home_details and model Q&A (pool, garage, HOA, flooring...). */
   facts: Record<string, string | number | null>;
-  /** Image-search score from the light query, if the listing came back from one. Rank matters, not value. */
-  image_score: number | null;
+  /** Raw values for the scoring features beyond the top-level fields (see ListingAttrs). */
+  attrs: ListingAttrs;
+  /** lastStatus "Sc": active but under contract. Left out of rounds, badged in the list. */
+  under_contract: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Scoring attributes (raw, before standardization)
+// ---------------------------------------------------------------------------
+
+/**
+ * Boolean attributes. true/false when the listing says so; null when the source field is
+ * missing or ambiguous ("See Remarks"). Text-derived flags (fireplace, home_office,
+ * high_ceilings, kw_*) are false when the phrase is absent: a blank means "no" there.
+ */
+export const FLAG_ATTRS = [
+  "primary_on_main",
+  "private_pool",
+  "covered_patio",
+  "porch",
+  "deck",
+  "floor_wood",
+  "floor_tile",
+  "floor_carpet",
+  "floor_vinyl_laminate",
+  "stone_counters",
+  "center_island",
+  "high_ceilings",
+  "primary_walk_in_closet",
+  "primary_double_vanity",
+  "primary_walk_in_shower",
+  "fireplace",
+  "home_office",
+  "ext_brick",
+  "ext_stone",
+  "ext_hardiplank",
+  "ext_stucco",
+  "ext_wood",
+  "view_trees",
+  "view_hill_country",
+  "view_city",
+  "view_water",
+  "lot_large_trees",
+  "lot_greenbelt",
+  "lot_cul_de_sac",
+  "lot_corner",
+  "lot_private",
+  "amen_pool",
+  "amen_park_trails",
+  "amen_dog_park",
+  "amen_gated",
+  "amen_gym",
+  // description keyword flags (src/engine/keywords.ts)
+  "kw_natural_light",
+  "kw_open_floor_plan",
+  "kw_remodeled",
+  "kw_chefs_kitchen",
+  "kw_new_construction",
+  "kw_original_character",
+  "kw_quiet_street",
+  "kw_walkable",
+  "kw_guest_house",
+  "kw_game_media_room",
+  "kw_views",
+] as const;
+export type FlagAttr = (typeof FLAG_ATTRS)[number];
+
+/** Numeric attributes not already on Listing (price, sqft, beds, baths, year_built, lot_acres, quality). */
+export const NUMERIC_ATTRS = [
+  "half_baths", // blank = 0
+  "stories", // distinct rooms[].level count, null when rooms empty
+  "garage_spaces",
+  "hoa_fee", // monthly; blank on a house = 0, blank on a condo/townhome = null
+  "estimate_value",
+  "original_price",
+  "days_on_market",
+] as const;
+export type NumericAttr = (typeof NUMERIC_ATTRS)[number];
+
+export type ListingAttrs = Partial<Record<FlagAttr, boolean | null>> & Partial<Record<NumericAttr, number | null>>;
+
+// ---------------------------------------------------------------------------
+// Weights (soft preferences)
+// ---------------------------------------------------------------------------
+
+/** Standardized feature ids the engine scores (0..1 each). Catalog: src/engine/featureCatalog.ts. */
+export const NUMERIC_FEATURES = [
+  "price",
+  "price_per_sqft",
+  "sqft",
+  "beds",
+  "baths",
+  "half_baths",
+  "lot_size",
+  "year_built",
+  "q_overall",
+  "q_kitchen",
+  "q_bathroom",
+  "q_bedroom",
+  "q_living",
+  "q_dining",
+  "q_exterior",
+  "stories",
+  "garage_spaces",
+  "hoa_fee",
+  "below_estimate",
+  "price_cut",
+  "days_on_market",
+] as const;
+export const TYPE_FEATURES = ["type_house", "type_townhome", "type_condo"] as const;
+export const FEATURE_IDS = [...NUMERIC_FEATURES, ...TYPE_FEATURES, ...FLAG_ATTRS] as const;
+export type FeatureId = (typeof FEATURE_IDS)[number];
+
+/** One change to the weights. Weights are the sum of events (with diminishing returns), clamped to ±3. */
+export interface WeightEvent {
+  id: string;
+  /** A feature id, or "neighborhood:<Name>" for location bonuses/penalties. */
+  feature: FeatureId | `neighborhood:${string}`;
+  /** Requested change before diminishing returns: 0.25 mild, 0.5 normal, 1.0 strong; chips 0.5 / 0.25. */
+  delta: number;
+  reason: string;
+  source: "chip" | "text" | "implicit" | "user";
+  chip?: string | null;
+  from_listing_id?: string | null;
+  created_at: number;
+}
+
+/** A current weight, for the strip and rail. */
+export interface Weight {
+  feature: string;
+  label: string;
+  weight: number; // -3..3
+  direction: "more" | "less";
+  strength: "slight" | "strong" | "very strong";
+  reasons: string[]; // newest first
 }
 
 /** What the engine asks the provider for. Provider maps it to Repliers params. */
@@ -92,12 +225,8 @@ export interface ListingQuery {
   year_built_max?: number | null;
   sqft_min?: number | null;
   sqft_max?: number | null;
-  /** Min quality (0..6 scale) per room, pushed down on refill queries. */
-  quality_min?: Partial<Record<QualityKey, number>>;
   /** Neighborhoods to exclude (server-side filter if Repliers can't). */
   exclude_neighborhoods?: string[];
-  /** If set, results are ranked by photo similarity to this text (imageSearchItems). */
-  rank_by_image?: string | null;
   page?: number; // 1-based
   page_size?: number;
 }
@@ -109,54 +238,6 @@ export interface ListingPage {
   total: number;
   /** True if this response came from the response cache. */
   cached: boolean;
-}
-
-// ---------------------------------------------------------------------------
-// Preferences (rules)
-// ---------------------------------------------------------------------------
-
-export const RULE_ATTRIBUTES = [
-  "price",
-  "price_per_sqft",
-  "sqft",
-  "year_built",
-  "beds",
-  "baths",
-  "lot_size",
-  "kitchen_quality",
-  "bathroom_quality",
-  "living_quality",
-  "exterior_quality",
-  "overall_quality",
-  "light",
-  "neighborhood",
-  "note",
-] as const;
-export type RuleAttribute = (typeof RULE_ATTRIBUTES)[number];
-
-export const RULE_OPS = [">=", ">", "<=", "<", "not", "boost"] as const;
-export type RuleOp = (typeof RULE_OPS)[number];
-
-/**
- * A learned preference. Every chip or note becomes a Rule immediately (no accumulation).
- * A home that breaks any rule can only appear as the stretch home.
- *  - numeric attributes use >=, >, <=, <
- *  - neighborhood uses "not" (exclude) or "boost" (rank first, not a filter)
- *  - light uses rank percentile in the pool, 0 (darkest) .. 1 (brightest)
- *  - note is unscored ("Noted" pill), passed to the model only
- */
-export interface Rule {
-  id: string;
-  /** Pill text, e.g. "Built after 1978". */
-  label: string;
-  attribute: RuleAttribute;
-  op: RuleOp;
-  value?: number | string | null;
-  source: "chip" | "text" | "user";
-  /** Chip that created it, e.g. "Too old". */
-  chip?: string | null;
-  from_listing_id?: string | null;
-  created_at: number; // ms epoch, newest wins
 }
 
 // ---------------------------------------------------------------------------
@@ -205,6 +286,15 @@ export interface Rating {
 
 export type Slot = "close" | "stretch";
 
+/** One reason a home scored well: a feature's contribution w × (x − 0.5). */
+export interface TopFactor {
+  /** Feature id or "neighborhood:<Name>". */
+  feature: string;
+  /** Short fact for the why-line: "kitchen above average", "built 2016", "in Mueller". */
+  label: string;
+  contribution: number;
+}
+
 export interface PickedHome {
   listing: Listing;
   slot: Slot;
@@ -212,13 +302,15 @@ export interface PickedHome {
   stretch_reason: string | null;
   /** "Why this one" line. */
   why: string;
-  /** Rule ids / criteria this home misses (empty for clean close matches). */
+  /** Hard criteria this home bends ("criteria:price_over"...); empty for clean close matches. */
   misses: string[];
+  /** Up to 3 largest positive score contributions, best first. */
+  top_factors: TopFactor[];
 }
 
 export interface BatchResult {
   homes: PickedHome[];
-  /** Unseen homes that pass every rule and hard criterion, after this batch. */
+  /** Unseen, available homes meeting every hard criterion, after this batch. */
   pool_remaining: number;
   running_low: boolean;
 }

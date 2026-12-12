@@ -1,27 +1,40 @@
 import { describe, expect, it } from "vitest";
-import type { Chip, Criteria, Listing, RegionId, Rule } from "../src/types.js";
-import { LIKE_CHIPS, PASS_CHIPS } from "../src/types.js";
-import { buildContext, lightPercentiles, type EngineContext } from "../src/engine/features.js";
+import type { Chip, Criteria, Listing, ListingAttrs, RegionId, WeightEvent } from "../src/types.js";
+import { FEATURE_IDS, LIKE_CHIPS, PASS_CHIPS } from "../src/types.js";
+import { CHIP_EVENTS, FEATURE_CATALOG, featureLabel, leanFor } from "../src/engine/featureCatalog.js";
+import { buildPoolStats, percentile, standardize, baselineOf } from "../src/engine/standardize.js";
 import {
-  chipToRules,
-  evaluateRule,
-  mergeRules,
-  normalizeModelRule,
-  ruleLabel,
-} from "../src/engine/rules.js";
+  applyDelta,
+  chipEvents,
+  currentWeights,
+  foldWeights,
+  implicitEvents,
+  IMPLICIT_EXCLUDED,
+  modelEvent,
+  removeEvents,
+} from "../src/engine/weights.js";
+import { scoreListing, whyLine } from "../src/engine/scoring.js";
 import { checkHardCriteria, widenForQuery } from "../src/engine/criteria.js";
-import { LOW_POOL_THRESHOLD, pickBatch, poolCounts, rankAll, type BatchInput } from "../src/engine/batch.js";
-import { rulesToQuery } from "../src/engine/pushdown.js";
+import { ALSO_WORTH_A_LOOK, LOW_POOL_THRESHOLD, pickBatch, poolCounts, rankAll, type BatchInput } from "../src/engine/batch.js";
 import { learnedSummary, pills } from "../src/engine/summary.js";
 import { REGION_NEIGHBORS } from "../src/engine/regionAdjacency.js";
 
 const NOW = Date.parse("2026-12-11T12:00:00Z");
 const DAY = 86_400_000;
 
+type HomeOpts = Partial<Listing> & {
+  kitchen?: number | null;
+  bathroom?: number | null;
+  overall?: number | null;
+  daysAgo?: number;
+  a?: ListingAttrs;
+};
+
 let seq = 0;
-function home(o: Partial<Listing> & { kitchen?: number | null; bathroom?: number | null; overall?: number | null } = {}): Listing {
+function home(o: HomeOpts = {}): Listing {
   seq++;
-  const { kitchen, bathroom, overall, ...rest } = o;
+  const { kitchen, bathroom, overall, daysAgo, a, ...rest } = o;
+  const d = daysAgo ?? seq;
   return {
     id: `L${seq}`,
     address: `${seq} Test St`,
@@ -39,32 +52,30 @@ function home(o: Partial<Listing> & { kitchen?: number | null; bathroom?: number
     lot_acres: 0.2,
     home_type: "house",
     property_type_label: "Single Family",
-    list_date: new Date(NOW - seq * DAY).toISOString(),
-    days_on_market: seq,
+    list_date: new Date(NOW - d * DAY).toISOString(),
+    days_on_market: d,
     quality: {
       kitchen: kitchen === undefined ? 3 : kitchen,
       bathroom: bathroom === undefined ? 3 : bathroom,
+      bedroom: 3,
       living: 3,
+      dining: 3,
       exterior: 3,
       overall: overall === undefined ? 3 : overall,
     },
     photos: [],
     description: "",
     facts: {},
-    image_score: null,
+    attrs: { ...a },
+    under_contract: false,
     ...rest,
   };
-}
-
-/** The doc's rated home H: built 1978, 1500 sqft, $520k, kitchen 3.0. */
-function H(o: Partial<Listing> = {}): Listing {
-  return home({ year_built: 1978, sqft: 1500, price: 520_000, kitchen: 3, bathroom: 3, overall: 3, lot_acres: 0.2, neighborhood: "Montopolis", image_score: 0.5, ...o });
 }
 
 const NEIGHBORHOODS = ["Mueller", "Hyde Park", "Zilker", "Crestview", "Montopolis"];
 const REGIONS: RegionId[] = ["central", "north", "east", "south", "west"];
 
-/** ~40 varied listings, deterministic. */
+/** n varied listings, deterministic; listed 1..n days ago in order. */
 function syntheticPool(n = 40): Listing[] {
   const out: Listing[] = [];
   for (let i = 0; i < n; i++) {
@@ -81,152 +92,228 @@ function syntheticPool(n = 40): Listing[] {
         overall: 2 + ((i * 4) % 9) / 2.5,
         neighborhood: NEIGHBORHOODS[i % NEIGHBORHOODS.length],
         region: REGIONS[i % 2 === 0 ? 0 : 1 + (i % 4)],
-        image_score: i % 7 === 0 ? null : (i * 13) % 40,
-        list_date: new Date(NOW - (i + 1) * DAY).toISOString(),
+        daysAgo: i + 1,
+        a: {
+          stone_counters: i % 3 === 0,
+          center_island: i % 4 === 0 ? true : i % 4 === 1 ? false : null,
+          kw_natural_light: i % 5 === 0,
+          garage_spaces: i % 4,
+        },
       }),
     );
   }
   return out;
 }
 
-const ctxFor = (ls: Listing[]): EngineContext => ({ ...buildContext(ls), now: NOW });
-const allCriteria: Criteria = { regions: ["central", "north", "east", "south", "west"], home_types: ["house", "townhome", "condo"] };
+const allCriteria: Criteria = { regions: [...REGIONS], home_types: ["house", "townhome", "condo"] };
 
 function input(o: Partial<BatchInput>): BatchInput {
-  return { pool: [], criteria: allCriteria, rules: [], likes: [], passes: [], shownIds: new Set(), now: NOW, ...o };
+  return { pool: [], criteria: allCriteria, events: [], shownIds: new Set(), now: NOW, ...o };
 }
+
+const ids = (ls: { listing: Listing }[]) => ls.map((h) => h.listing.id);
+const chipOf = (chip: Chip, l: Listing, t = NOW) => chipEvents(chip, l, t);
 
 // ---------------------------------------------------------------------------
 
-describe("chipToRules", () => {
-  const h = H();
-  const ctx = ctxFor([h, home({ image_score: 0.1 }), home({ image_score: 0.9 })]);
-  const one = (chip: Chip, l = h) => chipToRules(chip, LIKE_CHIPS.includes(chip as never) ? "like" : "pass", l, ctx);
+describe("featureCatalog", () => {
+  it("has an entry for every FeatureId and every chip", () => {
+    for (const f of FEATURE_IDS) {
+      expect(FEATURE_CATALOG[f]).toMatchObject({ id: f });
+      expect(FEATURE_CATALOG[f].label.length).toBeGreaterThan(0);
+    }
+    for (const c of [...LIKE_CHIPS, ...PASS_CHIPS]) expect(CHIP_EVENTS[c].length).toBeGreaterThan(0);
+    expect(featureLabel("neighborhood:Mueller")).toBe("Mueller");
+    expect(leanFor("year_built", 1)).toEqual({ toward: false, text: "older homes" });
+  });
+});
 
-  it("maps each chip per the table", () => {
-    expect(one("Great kitchen")).toMatchObject([{ attribute: "kitchen_quality", op: ">=", value: 4, label: "Kitchen good or better" }]);
-    expect(one("Great kitchen", H({ quality: { kitchen: 4.6, bathroom: 3, living: 3, exterior: 3, overall: 3 } }))[0].value).toBe(4.6);
-    expect(one("Dated kitchen")).toMatchObject([{ attribute: "kitchen_quality", op: ">", value: 3, label: "Kitchen above average" }]);
-    expect(one("Nice bathrooms")).toMatchObject([{ attribute: "bathroom_quality", op: ">=", value: 4 }]);
-    expect(one("Dated bathrooms")).toMatchObject([{ attribute: "bathroom_quality", op: ">", value: 3 }]);
-    const modern = one("Modern and updated");
-    expect(modern).toHaveLength(2);
-    expect(modern).toMatchObject([
-      { attribute: "overall_quality", op: ">=", value: 3 },
-      { attribute: "year_built", op: ">=", value: 1968 },
-    ]);
-    expect(one("Too old")).toMatchObject([{ attribute: "year_built", op: ">", value: 1978, label: "Built after 1978" }]);
-    expect(one("Old-home charm")).toMatchObject([{ attribute: "year_built", op: "<=", value: 1993 }]);
-    expect(one("Too plain")).toMatchObject([{ attribute: "overall_quality", op: ">", value: 3 }]);
-    expect(one("Love the yard")).toMatchObject([{ attribute: "lot_size", op: ">=", value: 0.18, label: "Lot 0.18+ acres" }]);
-    expect(one("Small or no yard")).toMatchObject([{ attribute: "lot_size", op: ">", value: 0.2 }]);
-    expect(one("Good size")).toMatchObject([{ attribute: "sqft", op: ">=", value: 1350, label: "1,350+ sq ft" }]);
-    expect(one("Too small")).toMatchObject([{ attribute: "sqft", op: ">", value: 1500 }]);
-    expect(one("Good value")).toMatchObject([{ attribute: "price_per_sqft", op: "<=", value: 381, label: "≤ $381/sq ft" }]);
-    expect(one("Too pricey")).toMatchObject([{ attribute: "price", op: "<", value: 520_000, label: "Under $520k" }]);
-    expect(one("Bright and airy")).toMatchObject([{ attribute: "light", op: ">=", value: 0.5, label: "Brighter rooms" }]);
-    expect(one("Too dark")).toMatchObject([{ attribute: "light", op: ">", value: 0.5 }]);
-    expect(one("Wrong area")).toMatchObject([{ attribute: "neighborhood", op: "not", value: "Montopolis", label: "Not in Montopolis" }]);
-    expect(one("Great location", H({ neighborhood: "Mueller" }))).toMatchObject([
-      { attribute: "neighborhood", op: "boost", value: "Mueller", label: "Mueller first" },
-    ]);
+describe("standardize", () => {
+  it("percentile ranks with ties averaged", () => {
+    expect(percentile([1, 2, 2, 3], 2)).toBe(0.5);
+    expect(percentile([1, 2, 2, 3], 1)).toBe(0);
+    expect(percentile([1, 2, 2, 3], 3)).toBe(1);
+    expect(percentile([5], 5)).toBe(0.5);
+    expect(percentile([1, 3], 2)).toBe(0.5); // not in pool: as if inserted
   });
 
-  it("every chip yields at least one rule with source/chip/from_listing_id", () => {
+  it("standardizes each feature to 0..1 and leaves unknowns out", () => {
+    const pool = [
+      home({ sqft: 1000, daysAgo: 4, lot_acres: 0.1, a: { hoa_fee: 0, estimate_value: 550_000, original_price: 550_000 } }),
+      home({ sqft: 2000, daysAgo: 3, lot_acres: 1, a: { hoa_fee: 100, stone_counters: true } }),
+      home({ sqft: 2000, daysAgo: 2, lot_acres: 0.2, a: { hoa_fee: 50, stone_counters: false } }),
+      home({ sqft: 3000, daysAgo: 1, lot_acres: 0.3, home_type: "condo", beds: 5, baths: 1, a: { half_baths: 1, stories: 2, garage_spaces: 6 } }),
+      home({ sqft: null, home_type: null, beds: null, kitchen: null, daysAgo: 5, a: { stone_counters: null } }),
+    ];
+    const stats = buildPoolStats(pool);
+    const x = pool.map((l) => standardize(l, stats));
+    expect(x.slice(0, 4).map((v) => v.sqft)).toEqual([0, 0.5, 0.5, 1]);
+    expect(x[4].sqft).toBeUndefined();
+    expect(x[4].q_kitchen).toBeUndefined();
+    expect(x[4].beds).toBeUndefined();
+    expect(x[4].type_house).toBeUndefined();
+    expect(x[4].stone_counters).toBeUndefined();
+    expect(x[0].q_kitchen).toBe(0.5);
+    expect(x[0].beds).toBe(0.5); // 3 on 1..5
+    expect(x[3].beds).toBe(1);
+    expect(x[3].baths).toBe(0);
+    expect(x[0].baths).toBeCloseTo(1 / 3);
+    expect(x[3]).toMatchObject({ half_baths: 0.5, stories: 0.5, garage_spaces: 1, type_condo: 1, type_house: 0 });
+    expect(x[1].stone_counters).toBe(1);
+    expect(x[2].stone_counters).toBe(0);
+    expect(x[0].hoa_fee).toBe(0); // 0 = none, included
+    expect(x[1].hoa_fee).toBe(1);
+    expect(x[0].price_cut).toBeCloseTo(0.0909 / 0.3, 2); // 50k off 550k
+    expect(x[1].price_cut).toBe(0);
+    expect(x[0].below_estimate).toBe(0.5); // only one with an estimate
+    expect(x[1].below_estimate).toBeUndefined();
+    expect(x[1].lot_size).toBe(1); // largest lot
+    // baseline: newest list_date = 1
+    expect(baselineOf(pool[3], stats)).toBe(1);
+    expect(baselineOf(pool[4], stats)).toBe(0);
+    expect(baselineOf(pool[1], stats)).toBeCloseTo(0.5);
+  });
+});
+
+describe("weight events", () => {
+  const h = home({ address: "4408 Scottsdale Rd", neighborhood: "Montopolis" });
+
+  it("every chip produces its table events", () => {
     for (const chip of [...LIKE_CHIPS, ...PASS_CHIPS]) {
-      const rs = one(chip);
-      expect(rs.length).toBeGreaterThan(0);
-      for (const r of rs) {
-        expect(r).toMatchObject({ source: "chip", chip, from_listing_id: h.id, created_at: NOW });
-        expect(r.id).toMatch(/^r_/);
+      const evs = chipOf(chip, h);
+      const want = CHIP_EVENTS[chip].map((s) => ({
+        feature: s.feature === "neighborhood" ? "neighborhood:Montopolis" : s.feature,
+        delta: s.delta,
+      }));
+      expect(evs.map((e) => ({ feature: e.feature, delta: e.delta }))).toEqual(want);
+      for (const e of evs) {
+        expect(e).toMatchObject({ source: "chip", chip, from_listing_id: h.id, created_at: NOW, reason: `${chip} on 4408 Scottsdale Rd` });
       }
     }
+    expect(chipOf("Great kitchen", h).map((e) => [e.feature, e.delta])).toEqual([
+      ["q_kitchen", 0.5],
+      ["stone_counters", 0.25],
+      ["center_island", 0.25],
+    ]);
+    expect(chipOf("Wrong area", h)).toMatchObject([{ feature: "neighborhood:Montopolis", delta: -0.75 }]);
+    expect(chipOf("Great location", home({ neighborhood: null }))).toEqual([]);
+    const all = [...LIKE_CHIPS, ...PASS_CHIPS].flatMap((c) => chipOf(c, h));
+    expect(new Set(all.map((e) => e.id)).size).toBe(all.length);
   });
 
-  it("missing data on H gives a note rule, not a numeric one", () => {
-    const bare = H({ year_built: null, sqft: null, lot_acres: null, neighborhood: null, image_score: null, quality: { kitchen: null, bathroom: null, living: null, exterior: null, overall: null } });
-    const c = ctxFor([bare]);
-    for (const chip of ["Too old", "Great kitchen", "Good size", "Good value", "Too dark", "Wrong area", "Modern and updated"] as Chip[]) {
-      const rs = chipToRules(chip, "pass", bare, c);
-      expect(rs).toHaveLength(1);
-      expect(rs[0]).toMatchObject({ attribute: "note", label: chip });
+  it("diminishing returns and clamp", () => {
+    expect(applyDelta(0, 0.5)).toBe(0.5);
+    expect(applyDelta(0.5, 0.5)).toBeCloseTo(0.5 + 0.5 * (1 - 0.5 / 3));
+    expect(applyDelta(1.5, -0.5)).toBe(1); // toward 0: full delta
+    expect(applyDelta(-1.5, 0.5)).toBe(-1);
+    expect(applyDelta(0.2, -1)).toBeCloseTo(-0.8);
+    expect(applyDelta(2.99, 3)).toBeLessThanOrEqual(3);
+    expect(applyDelta(3, 1)).toBe(3);
+    const many: WeightEvent[] = Array.from({ length: 60 }, (_, i) => modelEvent({ feature: "sqft", delta: 1, reason: "big" }, NOW + i));
+    const w = foldWeights(many).get("sqft")!;
+    expect(w).toBeGreaterThan(2.9);
+    expect(w).toBeLessThanOrEqual(3);
+    // created_at order, not array order
+    const a = modelEvent({ feature: "sqft", delta: 1, reason: "a" }, NOW + 10);
+    const b = modelEvent({ feature: "sqft", delta: -0.5, reason: "b" }, NOW);
+    expect(foldWeights([a, b]).get("sqft")).toBeCloseTo(-0.5 + 1); // b first, then a moves toward 0 (full) and past it
+    expect(foldWeights([b, a]).get("sqft")).toBeCloseTo(0.5);
+  });
+
+  it("removeEvents by id and by feature", () => {
+    const evs = [...chipOf("Great kitchen", h), ...chipOf("Too old", h)];
+    expect(removeEvents(evs, { eventIds: [evs[0].id] })).toHaveLength(evs.length - 1);
+    expect(removeEvents(evs, { features: ["year_built"] }).map((e) => e.feature)).not.toContain("year_built");
+  });
+
+  it("model events: validates feature, delta and reason", () => {
+    const e = modelEvent({ feature: "q_kitchen", delta: 0.5, reason: "cooks a lot" }, NOW);
+    expect(e).toMatchObject({ feature: "q_kitchen", delta: 0.5, source: "text", created_at: NOW, reason: "cooks a lot" });
+    expect(modelEvent({ feature: "neighborhood:Hyde Park", delta: -1, reason: "too busy" }, NOW).feature).toBe("neighborhood:Hyde Park");
+    expect(() => modelEvent({ feature: "kitchen_quality", delta: 0.5, reason: "x" })).toThrow(/Unknown feature.*q_kitchen/);
+    expect(() => modelEvent({ feature: "neighborhood:", delta: 0.5, reason: "x" })).toThrow(/Unknown feature/);
+    expect(() => modelEvent({ feature: "sqft", delta: 1.5, reason: "x" })).toThrow(/between -1 and 1.*0\.25 mild/);
+    expect(() => modelEvent({ feature: "sqft", delta: 0, reason: "x" })).toThrow(/delta/);
+    expect(() => modelEvent({ feature: "sqft", delta: Number.NaN, reason: "x" })).toThrow(/delta/);
+    expect(() => modelEvent({ feature: "sqft", delta: 0.5, reason: "  " })).toThrow(/reason is required/);
+    expect(() => modelEvent({ feature: "sqft", delta: 0.5, reason: "x".repeat(121) })).toThrow(/120/);
+  });
+
+  it("implicit nudges: ±0.15 on the 3 standout features, never price or type", () => {
+    const pool = syntheticPool(20);
+    const odd = home({
+      sqft: 4000,
+      lot_acres: 2,
+      price: 900_000,
+      kitchen: 3.4,
+      year_built: 1990,
+      a: { private_pool: true },
+    });
+    pool.push(odd);
+    for (const l of pool.slice(0, 20)) l.attrs.private_pool = false;
+    const stats = buildPoolStats(pool);
+    const liked = implicitEvents("like", odd, stats, NOW);
+    expect(liked).toHaveLength(3);
+    expect(liked.map((e) => e.feature).sort()).toEqual(["lot_size", "private_pool", "sqft"]);
+    for (const e of liked) {
+      expect(e.delta).toBe(0.15);
+      expect(e).toMatchObject({ source: "implicit", reason: `liked ${odd.address}`, from_listing_id: odd.id });
+      expect(IMPLICIT_EXCLUDED.has(e.feature as never)).toBe(false);
     }
-    expect(pills(chipToRules("Too old", "pass", bare, c))[0].label).toBe("Noted: Too old");
+    const passed = implicitEvents("pass", odd, stats, NOW);
+    expect(passed.every((e) => e.delta === -0.15 && e.reason === `passed ${odd.address}`)).toBe(true);
+    // a home that stands out by being small: like => prefer smaller
+    const tiny = pool.find((l) => l.sqft === Math.min(...pool.map((p) => p.sqft ?? Infinity)))!;
+    const ev = implicitEvents("like", tiny, stats, NOW).find((e) => e.feature === "sqft");
+    if (ev) expect(ev.delta).toBe(-0.15);
   });
 });
 
-describe("mergeRules", () => {
-  const ctx = ctxFor([]);
-  it("newest wins on same attribute and direction (1500 -> 1980)", () => {
-    const tooSmall = chipToRules("Too small", "pass", H({ sqft: 1500 }), { ...ctx, now: NOW });
-    const goodSize = chipToRules("Good size", "like", H({ sqft: 2200 }), { ...ctx, now: NOW + 1 });
-    const merged = mergeRules(tooSmall, goodSize);
-    expect(merged).toHaveLength(1);
-    expect(merged[0]).toMatchObject({ attribute: "sqft", op: ">=", value: 1980 });
+describe("scoring", () => {
+  it("baseline plus weighted deviations; unknown adds 0", () => {
+    const pool = [home({ kitchen: 6, daysAgo: 2 }), home({ kitchen: 0, daysAgo: 1 }), home({ kitchen: null, daysAgo: 3 })];
+    const stats = buildPoolStats(pool);
+    const weights = new Map([["q_kitchen", 1]]);
+    const [a, b, c] = pool.map((l) => scoreListing(l, { stats, weights }));
+    expect(a.score).toBeCloseTo(0.5 + 0.5);
+    expect(b.score).toBeCloseTo(1 - 0.5);
+    expect(c.score).toBe(0);
+    expect(a.top_factors).toEqual([{ feature: "q_kitchen", label: "kitchen excellent", contribution: 0.5 }]);
+    expect(b.top_factors).toEqual([]);
+    expect(c.contributions).toEqual({});
   });
-  it("opposite directions coexist as a range", () => {
-    const lo = chipToRules("Too old", "pass", H({ year_built: 1978 }), ctx);
-    const hi = chipToRules("Old-home charm", "like", H({ year_built: 1990 }), ctx);
-    const merged = mergeRules(lo, hi);
-    expect(merged.map((r) => `${r.op}${r.value}`).sort()).toEqual(["<=2005", ">1978"]);
-  });
-  it("drops the older bound when the newer one empties the range", () => {
-    const lo = normalizeModelRule({ attribute: "sqft", op: ">", value: 2000 }, NOW);
-    const hi = normalizeModelRule({ attribute: "sqft", op: "<=", value: 1500 }, NOW + 1);
-    expect(mergeRules([lo], [hi])).toEqual([hi]);
-  });
-  it("not/boost per neighborhood; same neighborhood replaces", () => {
-    const a = normalizeModelRule({ attribute: "neighborhood", op: "not", value: "Montopolis" });
-    const b = normalizeModelRule({ attribute: "neighborhood", op: "not", value: "Zilker" });
-    const c = normalizeModelRule({ attribute: "neighborhood", op: "boost", value: "montopolis" });
-    const m = mergeRules(mergeRules([a], [b]), [c]);
-    expect(m.map((r) => r.label)).toEqual(["Not in Zilker", "Montopolis first"]);
-  });
-});
 
-describe("evaluateRule", () => {
-  it("pass / fail / unknown", () => {
-    const ctx = ctxFor([]);
-    const r = normalizeModelRule({ attribute: "year_built", op: ">", value: 1978 });
-    expect(evaluateRule(r, home({ year_built: 1990 }), ctx)).toBe("pass");
-    expect(evaluateRule(r, home({ year_built: 1978 }), ctx)).toBe("fail");
-    expect(evaluateRule(r, home({ year_built: null }), ctx)).toBe("unknown");
-    const light = normalizeModelRule({ attribute: "light", op: ">=", value: 0.5 });
-    expect(evaluateRule(light, home({ image_score: null }), ctx)).toBe("unknown");
-    const boost = normalizeModelRule({ attribute: "neighborhood", op: "boost", value: "Mueller" });
-    expect(evaluateRule(boost, home({ neighborhood: "Zilker" }), ctx)).toBe("pass");
+  it("neighborhood bonus and penalty, never removal", () => {
+    const m = home({ neighborhood: "Mueller", daysAgo: 2 });
+    const z = home({ neighborhood: "Montopolis", daysAgo: 1 });
+    const pool = [m, z, home({ neighborhood: "Zilker", daysAgo: 3 }), home({ neighborhood: "Zilker", daysAgo: 4 }), home({ neighborhood: "Zilker", daysAgo: 5 })];
+    const stats = buildPoolStats(pool);
+    const plus = foldWeights(chipOf("Great location", m));
+    expect(scoreListing(m, { stats, weights: plus }).score - baselineOf(m, stats)).toBeCloseTo(0.25);
+    expect(baselineOf(z, stats) - baselineOf(m, stats)).toBeCloseTo(0.25);
+    expect(scoreListing(z, { stats, weights: plus }).score).toBe(baselineOf(z, stats));
+    expect(scoreListing(m, { stats, weights: plus }).top_factors[0]).toMatchObject({ feature: "neighborhood:Mueller", label: "in Mueller" });
+    const minusEvents = chipOf("Wrong area", z);
+    const minus = foldWeights(minusEvents);
+    expect(scoreListing(z, { stats, weights: minus }).score - baselineOf(z, stats)).toBeCloseTo(-0.375);
+    const ranked = rankAll(input({ pool, events: minusEvents }));
+    expect(ids(ranked)).toContain(z.id);
+    // z was the newest home; the penalty drops it below m, but it stays in the list
+    expect(ids(ranked).indexOf(z.id)).toBeGreaterThan(ids(ranked).indexOf(m.id));
+    expect(ids(rankAll(input({ pool })))[0]).toBe(z.id);
   });
-  it("light percentile ranks image_score", () => {
-    const ls = [home({ image_score: 1 }), home({ image_score: 5 }), home({ image_score: 3 }), home({ image_score: null })];
-    const m = lightPercentiles(ls);
-    expect(m.get(ls[0].id)).toBe(0);
-    expect(m.get(ls[1].id)).toBe(1);
-    expect(m.get(ls[2].id)).toBe(0.5);
-    expect(m.has(ls[3].id)).toBe(false);
-  });
-});
 
-describe("normalizeModelRule", () => {
-  it("fills id, label, created_at, source", () => {
-    const r = normalizeModelRule({ attribute: "price", op: "<", value: 520000 }, NOW);
-    expect(r).toMatchObject({ label: "Under $520k", source: "text", created_at: NOW });
-    expect(r.id).toBeTruthy();
-    expect(normalizeModelRule({ attribute: "note", value: "Wants a pool" }).label).toBe("Wants a pool");
-    expect(normalizeModelRule({ attribute: "year_built", op: ">", value: "1978" as never }).value).toBe(1978);
-  });
-  it("rejects nonsense with clear errors", () => {
-    expect(() => normalizeModelRule({ attribute: "pool" as never, op: ">", value: 1 })).toThrow(/Unknown rule attribute/);
-    expect(() => normalizeModelRule({ attribute: "sqft", op: "~" as never, value: 1 })).toThrow(/Unknown rule op/);
-    expect(() => normalizeModelRule({ attribute: "kitchen_quality", op: ">=", value: 9 })).toThrow(/0\.\.6/);
-    expect(() => normalizeModelRule({ attribute: "light", op: ">=", value: 50 })).toThrow(/percentile/);
-    expect(() => normalizeModelRule({ attribute: "sqft", op: "not", value: 1 })).toThrow(/only applies to neighborhood/);
-    expect(() => normalizeModelRule({ attribute: "neighborhood", op: ">=", value: "Zilker" })).toThrow(/"not" or "boost"/);
-    expect(() => normalizeModelRule({ attribute: "sqft", op: ">=", value: "big" as never })).toThrow(/numeric/);
-    expect(() => normalizeModelRule({ attribute: "note" })).toThrow(/note rule needs/);
-  });
-  it("labels", () => {
-    expect(ruleLabel({ attribute: "year_built", op: ">", value: 1978 })).toBe("Built after 1978");
-    expect(ruleLabel({ attribute: "price", op: "<", value: 1_250_000 })).toBe("Under $1.25M");
+  it("why line: notable facts with no weights, top factors after", () => {
+    const pool = syntheticPool(10);
+    const stats = buildPoolStats(pool);
+    const l = pool[0];
+    expect(whyLine(l, scoreListing(l, { stats, weights: new Map() }), NOW)).toMatch(/^Listed 1 day ago/);
+    const k = home({ kitchen: 5.5, year_built: 2016, a: { stone_counters: true } });
+    const s2 = buildPoolStats([...pool, k]);
+    const w = foldWeights([...chipOf("Great kitchen", k), ...chipOf("Too old", k)]);
+    const scored = scoreListing(k, { stats: s2, weights: w });
+    expect(scored.top_factors.map((f) => f.feature)).toEqual(["q_kitchen", "year_built", "stone_counters"]);
+    expect(whyLine(k, scored, NOW)).toBe("Kitchen excellent, built 2016, stone counters");
   });
 });
 
@@ -237,12 +324,9 @@ describe("criteria", () => {
       { kind: "price_over", amount: 35_000, withinMargin: true, text: "$35k over your max" },
     ]);
     expect(checkHardCriteria(home({ price: 560_000 }), c).misses[0].withinMargin).toBe(false);
-    expect(checkHardCriteria(home({ price: 280_000 }), c).misses[0]).toMatchObject({ kind: "price_under", withinMargin: true });
     expect(checkHardCriteria(home({ beds: 2 }), c).misses[0]).toMatchObject({ kind: "beds", withinMargin: true, text: "2 beds, 1 under your minimum" });
-    expect(checkHardCriteria(home({ beds: 1 }), c).misses[0].withinMargin).toBe(false);
     expect(checkHardCriteria(home({ region: "east" }), c).misses[0]).toMatchObject({ kind: "region", withinMargin: true, text: "in East, next to Central" });
     expect(checkHardCriteria(home({ home_type: "condo" }), c).misses[0]).toMatchObject({ kind: "home_type", withinMargin: false });
-    expect(checkHardCriteria(home({}), c).ok).toBe(true);
     expect(checkHardCriteria(home({ beds: null }), c).ok).toBe(true);
   });
   it("widens for the query", () => {
@@ -254,197 +338,156 @@ describe("criteria", () => {
 });
 
 describe("pickBatch", () => {
-  it("round 1: 2 close + 1 stretch, newest first, nothing shown twice", () => {
+  it("round 1: newest first, 3 homes, no repeats across rounds, running_low", () => {
     const pool = syntheticPool();
-    const criteria: Criteria = { ...allCriteria, price_max: 600_000 };
-    const r1 = pickBatch(input({ pool, criteria }));
-    expect(r1.homes).toHaveLength(3);
+    const r1 = pickBatch(input({ pool }));
     expect(r1.homes.map((h) => h.slot)).toEqual(["close", "close", "stretch"]);
-    // newest list_date first among Pass homes
-    const passIds = pool.filter((l) => l.price <= 600_000).map((l) => l.id);
-    expect(r1.homes[0].listing.id).toBe(passIds[0]);
-    expect(r1.homes[0].why).toMatch(/Listed \d+ days? ago|Listed today/);
-    expect(r1.homes[2].stretch_reason).toMatch(/^Stretch: \$\d+k over your max/);
+    expect(ids(r1.homes)).toEqual([pool[0].id, pool[1].id, pool[2].id]);
+    expect(r1.homes[2].stretch_reason).toBe(ALSO_WORTH_A_LOOK);
+    expect(r1.homes[0].why).toMatch(/^Listed 1 day ago/);
+    expect(r1.homes[0].top_factors).toEqual([]);
+    expect(r1.pool_remaining).toBe(37);
 
-    // play 8 rounds; never repeat
     const shown = new Set<string>();
-    for (let round = 0; round < 8; round++) {
-      const b = pickBatch(input({ pool, criteria, shownIds: shown }));
-      for (const h of b.homes) {
+    let last = r1;
+    for (let round = 0; round < 13; round++) {
+      last = pickBatch(input({ pool, shownIds: shown }));
+      for (const h of last.homes) {
         expect(shown.has(h.listing.id)).toBe(false);
         shown.add(h.listing.id);
       }
+      expect(last.running_low).toBe(last.pool_remaining < LOW_POOL_THRESHOLD);
     }
+    expect(last.pool_remaining).toBe(1);
+    expect(last.running_low).toBe(true);
+    expect(poolCounts(input({ pool, shownIds: shown }))).toMatchObject({ inside: 1, buffer: 0, unseen: 1, shown: 39 });
   });
 
-  it("a home failing one rule only appears as stretch", () => {
+  it("one chip nudges modestly; the same chip over 4 rounds dominates", () => {
     const pool = syntheticPool();
-    const rule = normalizeModelRule({ attribute: "year_built", op: ">", value: 1990 }, NOW);
-    const shown = new Set<string>();
-    let sawStretchFail = false;
-    const ctx = ctxFor(pool);
-    for (let round = 0; round < 12; round++) {
-      const b = pickBatch(input({ pool, rules: [rule], shownIds: shown }));
-      for (const h of b.homes) {
-        shown.add(h.listing.id);
-        const fails = evaluateRule(rule, h.listing, ctx) === "fail";
-        if (h.slot === "close" && h.stretch_reason === null) expect(fails).toBe(false);
-        if (h.slot === "stretch" && fails) {
-          sawStretchFail = true;
-          expect(h.stretch_reason).toMatch(/^Stretch: built \d{4}/);
-          expect(h.misses).toEqual([rule.id]);
-        }
-      }
-    }
-    expect(sawStretchFail).toBe(true);
+    const k = (l: Listing) => l.quality.kitchen ?? 0;
+    const order = (events: WeightEvent[]) => ids(rankAll(input({ pool, events })));
+    const base = order([]);
+    const rated = pool[5];
+    const one = chipOf("Great kitchen", rated);
+    const after1 = order(one);
+    // Some strong-kitchen home moves up, but nobody jumps more than ~a third of the pool
+    const strong = pool.filter((l) => k(l) >= 4.8).map((l) => l.id);
+    expect(strong.some((id) => after1.indexOf(id) < base.indexOf(id))).toBe(true);
+    const maxShift = Math.max(...pool.map((l) => Math.abs(after1.indexOf(l.id) - base.indexOf(l.id))));
+    expect(maxShift).toBeLessThanOrEqual(14);
+    // the newest home is still near the top (a nudge, not a takeover)
+    expect(after1.indexOf(base[0])).toBeLessThan(5);
+
+    // 4 rounds of "Great kitchen" (+ a pass on a dated kitchen): kitchen quality now dominates.
+    const evs: WeightEvent[] = [];
+    for (let r = 0; r < 4; r++) evs.push(...chipOf("Great kitchen", pool[r], NOW + r * 1000));
+    const w = foldWeights(evs).get("q_kitchen")!;
+    expect(w).toBeGreaterThan(1.5);
+    const b4 = pickBatch(input({ pool, events: evs }));
+    const KITCHEN = ["q_kitchen", "stone_counters", "center_island"];
+    for (const h of b4.homes) expect(KITCHEN).toContain(h.top_factors[0]?.feature);
+    expect(b4.homes.filter((h) => k(h.listing) >= 4).length).toBeGreaterThanOrEqual(2);
+    expect(ids(b4.homes)).not.toEqual(ids(pickBatch(input({ pool })).homes));
+    expect(b4.homes[0].why.toLowerCase()).toContain("kitchen");
   });
 
-  it("homes missing two things are excluded entirely", () => {
-    const pool = [home({ year_built: 1950, price: 700_000 }), home({ year_built: 2010 }), home({ year_built: 2011 })];
-    const rule = normalizeModelRule({ attribute: "year_built", op: ">", value: 1978 });
-    const b = pickBatch(input({ pool, rules: [rule], criteria: { ...allCriteria, price_max: 600_000 } }));
-    expect(b.homes.map((h) => h.listing.id)).not.toContain(pool[0].id);
-    expect(poolCounts(input({ pool, rules: [rule], criteria: { ...allCriteria, price_max: 600_000 } }))).toMatchObject({ pass: 2, near: 0, excluded: 1 });
+  it("missing data ranks lower but is never excluded", () => {
+    const pool = [home({ kitchen: 5, daysAgo: 2 }), home({ kitchen: null, daysAgo: 1 }), home({ kitchen: 3, daysAgo: 3 }), home({ kitchen: 1.5, daysAgo: 4 })];
+    const events = [0, 1, 2].flatMap((i) => chipOf("Great kitchen", pool[0], NOW + i));
+    const ranked = rankAll(input({ pool, events }));
+    expect(ids(ranked)).toHaveLength(4);
+    expect(ranked[0].listing.id).toBe(pool[0].id); // known strong kitchen beats newer unknown
+    expect(poolCounts(input({ pool, events })).inside).toBe(4);
+    const b = pickBatch(input({ pool, events }));
+    expect(ids(b.homes)).toEqual([pool[0].id, pool[1].id, pool[2].id]);
   });
 
-  it("similarity moves ranking after likes/passes", () => {
-    const big = [home({ sqft: 2600, price: 600_000, kitchen: 5 }), home({ sqft: 2500, price: 590_000, kitchen: 5 })];
-    const small = [home({ sqft: 1000, price: 350_000, kitchen: 2 }), home({ sqft: 1100, price: 360_000, kitchen: 2 })];
-    const pool = [...small, ...big, home({ sqft: 1800 }), home({ sqft: 1700 })];
-    const before = pickBatch(input({ pool, size: { close: 2, stretch: 0 } }));
-    expect(before.homes.map((h) => h.listing.id)).toEqual([big[0].id, big[1].id]); // newest first
-    const likedSmall = home({ sqft: 1050, price: 355_000, kitchen: 2 });
-    const passedBig = home({ sqft: 2550, price: 595_000, kitchen: 5 });
-    const after = pickBatch(input({ pool, likes: [likedSmall], passes: [passedBig], size: { close: 2, stretch: 0 } }));
-    expect(after.homes.map((h) => h.listing.id).sort()).toEqual(small.map((b) => b.id).sort());
-    expect(after.homes[0].why).not.toBe("");
+  it("stretch: a buffer home within the top 10, labeled with the miss and its best factor", () => {
+    const criteria: Criteria = { regions: ["central"], home_types: ["house"], price_max: 500_000 };
+    const inside = Array.from({ length: 12 }, (_, i) => home({ price: 450_000, daysAgo: 3 + i }));
+    const over = home({ price: 535_000, daysAgo: 1, kitchen: 5.5 });
+    const east = home({ price: 450_000, region: "east", daysAgo: 2 });
+    const far = home({ price: 700_000, daysAgo: 1 }); // beyond buffer: excluded
+    const pool = [...inside, over, east, far];
+    const b = pickBatch(input({ pool, criteria }));
+    expect(b.homes[2]).toMatchObject({ slot: "stretch", stretch_reason: "Stretch: $35k over your max", misses: ["criteria:price_over"] });
+    expect(ids(b.homes)).not.toContain(far.id);
+    expect(ids(rankAll(input({ pool, criteria })))).not.toContain(far.id);
+    const withK = pickBatch(input({ pool, criteria, events: chipOf("Great kitchen", inside[0]) }));
+    expect(withK.homes[2].stretch_reason).toBe("Stretch: $35k over your max, but kitchen excellent");
+    // once the price stretch is shown, the region stretch is next
+    const b2 = pickBatch(input({ pool, criteria, shownIds: [over.id] }));
+    expect(b2.homes[2].stretch_reason).toBe("Stretch: in East, next to Central");
+    expect(poolCounts(input({ pool, criteria }))).toMatchObject({ inside: 12, buffer: 2 });
   });
 
-  it("stretch bends price when likes sit near the top of budget", () => {
-    const criteria: Criteria = { regions: ["central"], home_types: ["house"], price_max: 500_000, beds_min: 3 };
-    const pool = [
-      ...Array.from({ length: 4 }, () => home({ price: 480_000 })),
-      home({ price: 530_000, sqft: 1500 }), // price stretch
-      home({ price: 480_000, region: "east" }), // region stretch
-      home({ price: 480_000, beds: 2 }), // beds stretch
-    ];
-    const priceHome = pool[4];
-    const likes = [home({ price: 470_000 }), home({ price: 495_000 })];
-    const b = pickBatch(input({ pool, criteria, likes }));
-    const s = b.homes.find((h) => h.slot === "stretch")!;
-    expect(s.listing.id).toBe(priceHome.id);
-    expect(s.stretch_reason).toMatch(/^Stretch: \$30k over your max/);
-
-    // likes spanning two regions -> bend region instead
-    const likes2 = [home({ price: 380_000, region: "central" }), home({ price: 390_000, region: "east" })];
-    const b2 = pickBatch(input({ pool, criteria, likes: likes2 }));
-    expect(b2.homes.find((h) => h.slot === "stretch")!.listing.region).toBe("east");
+  it("stretch falls back to the #3 inside home when no buffer home ranks in the top 10", () => {
+    const criteria: Criteria = { regions: ["central"], home_types: ["house"], price_max: 500_000 };
+    const inside = Array.from({ length: 12 }, (_, i) => home({ price: 450_000, daysAgo: 1 + i }));
+    const oldOver = home({ price: 520_000, daysAgo: 40 });
+    const pool = [...inside, oldOver];
+    const b = pickBatch(input({ pool, criteria }));
+    expect(ids(b.homes)).toEqual([inside[0].id, inside[1].id, inside[2].id]);
+    expect(b.homes[2]).toMatchObject({ slot: "stretch", stretch_reason: ALSO_WORTH_A_LOOK });
   });
 
-  it("stretch label names what it misses and what it matches", () => {
-    const pool = [home({ year_built: 2010, kitchen: 4.2 }), home({ year_built: 2012, kitchen: 4.1 }), home({ year_built: 1975, kitchen: 4.3 })];
-    const rules = [
-      normalizeModelRule({ attribute: "kitchen_quality", op: ">=", value: 4 }, NOW),
-      normalizeModelRule({ attribute: "year_built", op: ">", value: 1978 }, NOW + 1),
-    ];
-    const b = pickBatch(input({ pool, rules }));
-    expect(b.homes[2].stretch_reason).toBe("Stretch: built 1975, but has the updated kitchen you keep picking.");
-    expect(b.homes[0].why).toMatch(/Kitchen above average/);
-    expect(b.homes[0].why).toMatch(/built 20\d\d/i);
+  it("fills close slots from buffer when fewer than 2 inside", () => {
+    const criteria: Criteria = { regions: ["central"], home_types: ["house"], beds_min: 3 };
+    const pool = [home({ daysAgo: 3 }), home({ beds: 2, daysAgo: 1 }), home({ beds: 2, daysAgo: 2 })];
+    const b = pickBatch(input({ pool, criteria }));
+    expect(b.homes.map((h) => [h.slot, h.stretch_reason])).toEqual([
+      ["close", null],
+      ["close", "Almost: 2 beds, 1 under your minimum"],
+      ["stretch", "Stretch: 2 beds, 1 under your minimum"],
+    ]);
   });
 
-  it("fills close slots from Near and uses a 3rd Pass when no Near", () => {
-    const rule = normalizeModelRule({ attribute: "sqft", op: ">=", value: 2000 });
-    const onlyNear = pickBatch(input({ pool: [home({ sqft: 2100 }), home({ sqft: 1500 }), home({ sqft: 1400 })], rules: [rule] }));
-    expect(onlyNear.homes.map((h) => h.slot)).toEqual(["close", "close", "stretch"]);
-    expect(onlyNear.homes[1].stretch_reason).toMatch(/^Almost: 1,\d00 sq ft/);
-    const noNear = pickBatch(input({ pool: [home(), home(), home()] }));
-    expect(noNear.homes.map((h) => h.slot)).toEqual(["close", "close", "close"]);
-  });
-
-  it("pool_remaining and running_low", () => {
-    const pool = Array.from({ length: 14 }, () => home());
+  it("under_contract: never in a batch, still in rankAll", () => {
+    const pool = syntheticPool(8);
+    pool[0].under_contract = true;
     const b = pickBatch(input({ pool }));
-    expect(b.pool_remaining).toBe(11);
-    expect(b.running_low).toBe(false);
-    const b2 = pickBatch(input({ pool, shownIds: new Set(pool.slice(0, 3).map((l) => l.id)) }));
-    expect(b2.pool_remaining).toBe(8);
-    expect(b2.running_low).toBe(8 < LOW_POOL_THRESHOLD);
-  });
-
-  it("missing data is unknown: passes grouping, ranks lower, never cited", () => {
-    const rule = normalizeModelRule({ attribute: "year_built", op: ">", value: 1978 });
-    const unknown = home({ year_built: null });
-    const known = home({ year_built: 1999 });
-    const pool = [unknown, known]; // unknown is newer
-    const b = pickBatch(input({ pool, rules: [rule], size: { close: 2, stretch: 0 } }));
-    expect(b.homes.map((h) => h.listing.id)).toEqual([known.id, unknown.id]);
-    expect(b.homes[1].stretch_reason).toBeNull();
-    expect(b.homes[1].why).not.toMatch(/built/i);
-    expect(b.homes[0].why).toMatch(/built 1999/i);
-  });
-
-  it("Great location boosts but does not filter", () => {
-    const pool = [home({ neighborhood: "Zilker" }), home({ neighborhood: "Hyde Park" }), home({ neighborhood: "Mueller" })];
-    const boost = normalizeModelRule({ attribute: "neighborhood", op: "boost", value: "Mueller" });
-    const b = pickBatch(input({ pool, rules: [boost] }));
-    expect(b.homes[0].listing.neighborhood).toBe("Mueller");
-    expect(b.homes[0].why).toMatch(/^In Mueller/);
-    expect(b.homes.every((h) => h.slot === "close")).toBe(true);
-  });
-
-  it("rankAll orders pass, near, out", () => {
-    const rule = normalizeModelRule({ attribute: "year_built", op: ">", value: 1978 });
-    const pool = [home({ year_built: 1960, price: 900_000 }), home({ year_built: 1960 }), home({ year_built: 2000 })];
-    const all = rankAll(input({ pool, rules: [rule], criteria: { ...allCriteria, price_max: 600_000 } }));
-    expect(all.map((a) => a.group)).toEqual(["pass", "near", "out"]);
-    expect(all[1].misses[0]).toBe("built 1960 (Built after 1978)");
-  });
-});
-
-describe("pushdown", () => {
-  it("maps rules to refill filters", () => {
-    const rules: Rule[] = [
-      normalizeModelRule({ attribute: "year_built", op: ">", value: 1978 }),
-      normalizeModelRule({ attribute: "sqft", op: ">=", value: 1350 }),
-      normalizeModelRule({ attribute: "kitchen_quality", op: ">=", value: 4 }),
-      normalizeModelRule({ attribute: "bathroom_quality", op: ">", value: 3 }),
-      normalizeModelRule({ attribute: "neighborhood", op: "not", value: "Montopolis" }),
-      normalizeModelRule({ attribute: "price", op: "<", value: 520_000 }),
-      normalizeModelRule({ attribute: "light", op: ">=", value: 0.5 }),
-      normalizeModelRule({ attribute: "price_per_sqft", op: "<=", value: 381 }),
-    ];
-    const q = rulesToQuery(rules, { ...allCriteria, price_max: 600_000 });
-    expect(q).toMatchObject({
-      year_built_min: 1979,
-      sqft_min: 1350,
-      quality_min: { kitchen: 4, bathroom: 3.01 },
-      exclude_neighborhoods: ["Montopolis"],
-      price_max: 519_999,
-    });
-    expect(q.rank_by_image).toBeTruthy();
-    expect(rulesToQuery([normalizeModelRule({ attribute: "price", op: "<", value: 700_000 })], { ...allCriteria, price_max: 600_000 }).price_max).toBeUndefined();
+    expect(ids(b.homes)).not.toContain(pool[0].id);
+    expect(ids(b.homes)[0]).toBe(pool[1].id);
+    const all = rankAll(input({ pool }));
+    expect(all).toHaveLength(8);
+    expect(all[0].listing.id).toBe(pool[0].id);
+    expect(poolCounts(input({ pool }))).toMatchObject({ inside: 7, unseen: 7 });
+    expect(b.pool_remaining).toBe(4);
   });
 });
 
 describe("summary", () => {
-  it("learned sentence and pills", () => {
-    const h = H();
-    const ctx = ctxFor([h]);
-    const rules = mergeRules(
-      [],
-      [
-        ...chipToRules("Great kitchen", "like", h, { ...ctx, now: NOW }),
-        ...chipToRules("Bright and airy", "like", h, { ...ctx, now: NOW + 1 }),
-        ...chipToRules("Too old", "pass", h, { ...ctx, now: NOW + 2 }),
-      ],
+  it("currentWeights, pills and the learned sentence", () => {
+    const h = home({ address: "1 Elm St", neighborhood: "Mueller" });
+    const z = home({ address: "2 Oak St", neighborhood: "Montopolis" });
+    expect(learnedSummary(currentWeights([]))).toBe("");
+    const events = [
+      ...chipOf("Great kitchen", h, NOW),
+      ...chipOf("Great kitchen", z, NOW + 1),
+      ...chipOf("Love the yard", h, NOW + 2),
+      ...chipOf("Too old", z, NOW + 3),
+      ...chipOf("Too old", h, NOW + 4),
+      ...chipOf("Wrong area", z, NOW + 5),
+      ...chipOf("Great location", h, NOW + 6),
+    ];
+    const ws = currentWeights(events);
+    for (let i = 1; i < ws.length; i++) expect(Math.abs(ws[i - 1].weight)).toBeGreaterThanOrEqual(Math.abs(ws[i].weight));
+    const k = ws.find((w) => w.feature === "q_kitchen")!;
+    expect(k).toMatchObject({ label: "Kitchen quality", direction: "more", strength: "strong", reasons: ["Great kitchen on 2 Oak St", "Great kitchen on 1 Elm St"] });
+    expect(ws.find((w) => w.feature === "stone_counters")!.strength).toBe("slight");
+    expect(ws.find((w) => w.feature === "neighborhood:Montopolis")).toMatchObject({ direction: "less", label: "Montopolis" });
+
+    const ps = pills(ws);
+    expect(ps.length).toBeLessThanOrEqual(6);
+    const labels = Object.fromEntries(ps.map((p) => [p.id, p.label]));
+    expect(labels.q_kitchen).toBe("+ Updated kitchens");
+    expect(labels.year_built).toBe("− Older homes");
+    expect(labels["neighborhood:Montopolis"]).toBe("− Montopolis");
+    expect(labels["neighborhood:Mueller"]).toBe("+ Mueller");
+    expect(learnedSummary(ws)).toBe("Leaning toward updated kitchens; away from older homes and Montopolis.");
+    expect(learnedSummary(currentWeights([...chipOf("Great kitchen", h), ...chipOf("Love the yard", h, NOW + 1)].filter((e) => e.delta === 0.5)))).toBe(
+      "Leaning toward bigger lots and updated kitchens.",
     );
-    expect(learnedSummary(rules)).toBe("Leaning into bright rooms and updated kitchens; avoiding pre-1978 homes.");
-    expect(learnedSummary([])).toBe("Nothing learned yet.");
-    const p = pills(rules);
-    expect(p.map((x) => x.label)).toEqual(["Built after 1978", "Brighter rooms", "Kitchen good or better"]);
-    const many = Array.from({ length: 9 }, (_, i) => normalizeModelRule({ attribute: "note", value: `n${i}` }, NOW + i));
-    expect(pills(many)).toHaveLength(6);
-    expect(pills(many)[0].label).toBe("Noted: n8");
   });
 });

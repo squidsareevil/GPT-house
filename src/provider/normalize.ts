@@ -2,11 +2,11 @@
  * Repliers listing JSON -> `Listing`.
  *
  * Only this file knows Repliers' listing shape. Everything is defensive: the Preview
- * sample data has plenty of nulls, and image-search responses omit fields unless the
- * `fields` param asks for them.
+ * sample data has plenty of nulls, and responses omit fields the `fields` param doesn't ask for.
  */
+import { matchKeywords, mentionsFireplace, mentionsHighCeilings, mentionsHomeOffice } from "../engine/keywords.js";
 import { regionFor } from "../regions.js";
-import type { HomeType, Listing, ListingPhoto, QualityKey } from "../types.js";
+import type { HomeType, Listing, ListingAttrs, ListingPhoto, QualityKey } from "../types.js";
 
 export const CDN_BASE = "https://cdn.repliers.io/";
 
@@ -21,12 +21,27 @@ export interface RawQualityBlock {
   overall?: Num | string;
 }
 
+export interface RawRoom {
+  description?: string | null;
+  level?: string | null;
+  features?: string | null;
+  features2?: string | null;
+  features3?: string | null;
+}
+
 export interface RawListing {
   mlsNumber: string;
   class?: string | null;
   listPrice?: Num;
   listDate?: string | null;
   daysOnMarket?: Num;
+  simpleDaysOnMarket?: Num;
+  originalPrice?: Num;
+  /** "New" (active) or "Sc" (active, under contract). */
+  lastStatus?: string | null;
+  estimate?: { value?: Num } | null;
+  rooms?: RawRoom[] | null;
+  nearby?: { amenities?: string[] | string | null } | null;
   address?: {
     streetNumber?: string | null;
     streetDirectionPrefix?: string | null;
@@ -47,8 +62,6 @@ export interface RawListing {
     summary?: { quality?: { qualitative?: RawQualityBlock; quantitative?: RawQualityBlock } };
     images?: { image?: string; classification?: { imageOf?: string | null } | null }[];
   } | null;
-  /** Present on imageSearchItems responses: listing-level similarity (equals avgScore). */
-  score?: Num;
 }
 
 // ---------------------------------------------------------------------------
@@ -165,16 +178,20 @@ export function homeTypeFor(propertyType: unknown, style: unknown): HomeType | n
 /**
  * Room quality on Repliers' 0..~6 quantitative scale.
  * exterior = frontOfStructure, else backOfStructure (front photos are what buyers judge).
+ * overall 0 means Repliers had no photos to rate -> null.
  */
 export function qualityFor(raw: RawListing): Record<QualityKey, number | null> {
   const q = raw.imageInsights?.summary?.quality?.quantitative;
   const f = q?.features ?? {};
+  const overall = toNum(q?.overall);
   return {
     kitchen: toNum(f.kitchen),
     bathroom: toNum(f.bathroom),
+    bedroom: toNum(f.bedroom),
     living: toNum(f.livingRoom),
+    dining: toNum(f.diningRoom),
     exterior: toNum(f.frontOfStructure) ?? toNum(f.backOfStructure),
-    overall: toNum(q?.overall),
+    overall: overall && overall > 0 ? overall : null, // 0 = no rated photos
   };
 }
 
@@ -237,6 +254,164 @@ function factsFor(raw: RawListing, sqft: number | null, price: number): Listing[
 }
 
 // ---------------------------------------------------------------------------
+// Scoring attrs (ListingAttrs)
+// ---------------------------------------------------------------------------
+
+/**
+ * A Repliers comma list ("Covered, Patio, Deck") as a lower-case token set.
+ *  - null: field missing/blank, or nothing but "See Remarks" (unknown)
+ *  - empty set: "None"
+ */
+export function tokenSet(...values: unknown[]): Set<string> | null {
+  const toks: string[] = [];
+  let seen = false;
+  for (const v of values) {
+    const parts = Array.isArray(v) ? v : v == null ? [] : String(v).split(/[,\n\r]+/);
+    for (const p of parts) {
+      const t = String(p ?? "").trim().toLowerCase();
+      if (!t) continue;
+      seen = true;
+      toks.push(t);
+    }
+  }
+  if (!seen) return null;
+  const known = toks.filter((t) => t !== "see remarks");
+  if (known.length === 0) return null;
+  return new Set(known.filter((t) => t !== "none"));
+}
+
+/** true if any of `wanted` is in `set`; null when the set is unknown. */
+function has(set: Set<string> | null, ...wanted: string[]): boolean | null {
+  if (!set) return null;
+  return wanted.some((w) => set.has(w));
+}
+
+/** Canonical floor for rooms[].level ("Main" and "First" are the same floor). */
+const LEVEL_FLOOR: Readonly<Record<string, string>> = {
+  main: "1", first: "1", ground: "1", second: "2", upper: "2", third: "3", fourth: "4", lower: "0", basement: "0",
+};
+
+function roomTokens(r: RawRoom): Set<string> {
+  return tokenSet(r.features, r.features2, r.features3) ?? new Set();
+}
+
+const isPrimary = (r: RawRoom) => /^(primary|master)\b/i.test(toStr(r.description) ?? "");
+
+/** Rooms-derived attrs; all null when Repliers has no rooms[] for the listing. */
+function roomAttrs(rooms: RawRoom[]) {
+  if (rooms.length === 0) {
+    return {
+      stories: null, primary_on_main: null, stone_counters: null, center_island: null,
+      primary_walk_in_closet: null, primary_double_vanity: null, primary_walk_in_shower: null,
+      high_ceilings: false, fireplace: false, office_room: false,
+    };
+  }
+  const floors = new Set<string>();
+  for (const r of rooms) {
+    const lv = toStr(r.level)?.toLowerCase();
+    if (lv) floors.add(LEVEL_FLOOR[lv] ?? lv);
+  }
+  const all = new Set<string>();
+  for (const r of rooms) for (const t of roomTokens(r)) all.add(t);
+  const primaries = rooms.filter(isPrimary);
+  const primaryToks = new Set<string>();
+  for (const r of primaries) for (const t of roomTokens(r)) primaryToks.add(t);
+  const primaryBeds = primaries.filter((r) => /bed/i.test(r.description ?? "") && toStr(r.level));
+  const anyTok = (set: Set<string>, re: RegExp) => [...set].some((t) => re.test(t));
+  const primaryHas = (re: RegExp) => (primaries.length ? anyTok(primaryToks, re) : null);
+
+  return {
+    stories: floors.size || null,
+    primary_on_main: primaryBeds.length ? primaryBeds.some((r) => LEVEL_FLOOR[toStr(r.level)!.toLowerCase()] === "1") : null,
+    stone_counters: anyTok(all, /\b(quartz|granite|stone|marble|silestone|quartzite) counters?\b/),
+    center_island: anyTok(all, /\b(center|centre|kitchen) island\b/),
+    primary_walk_in_closet: primaryHas(/\bwalk-?in closets?\b/),
+    primary_double_vanity: primaryHas(/\bdouble vanit/),
+    primary_walk_in_shower: primaryHas(/\bwalk-?in shower\b/),
+    high_ceilings: anyTok(all, /\b(high|vaulted|cathedral) ceiling|^cathc$/),
+    fireplace: anyTok(all, /\bfireplace/),
+    office_room: rooms.some((r) => /^(office|study|library)\b/i.test(toStr(r.description) ?? "")),
+  };
+}
+
+/** Raw scoring values (see FLAG_ATTRS / NUMERIC_ATTRS in types.ts for the rules). */
+export function attrsFor(raw: RawListing, homeType: HomeType | null, description: string): ListingAttrs {
+  const d = raw.details ?? {};
+  const rooms = (raw.rooms ?? []).filter((r): r is RawRoom => !!r && typeof r === "object");
+  const r = roomAttrs(rooms);
+  const kw = matchKeywords(description);
+
+  const pool = tokenSet(d.swimmingPool);
+  const outdoor = tokenSet(d.patio, d.balcony);
+  const floors = tokenSet(d.flooringType);
+  const ext = tokenSet(d.exteriorConstruction1, d.exteriorConstruction2);
+  const view = tokenSet(d.viewType);
+  const lot = tokenSet(raw.lot?.features);
+  const amen = tokenSet(raw.nearby?.amenities);
+  const heating = tokenSet(d.heating);
+
+  // A condo's swimmingPool is the building's pool, not a private one.
+  const listedPool = pool ? pool.size > 0 : null;
+  const privatePool = homeType === "condo" && listedPool ? false : listedPool;
+  const amenPool = homeType === "condo" && listedPool ? true : has(amen, "pool");
+
+  const fireplaces = toNum(d.numFireplaces);
+  const photoOffice = (raw.imageInsights?.images ?? []).some((im) => /^office$/i.test(toStr(im.classification?.imageOf) ?? ""));
+
+  const hoaRaw = toNum(d.HOAFee) ?? toNum(raw.condominium?.fees?.maintenance);
+  const hoa = hoaRaw != null ? hoaRaw : homeType === "house" ? 0 : null;
+  const dom = toNum(raw.simpleDaysOnMarket) ?? toNum(raw.daysOnMarket);
+
+  return {
+    primary_on_main: r.primary_on_main,
+    private_pool: privatePool,
+    covered_patio: has(outdoor, "covered", "screened", "awning(s)"),
+    porch: has(outdoor, "porch", "front porch", "rear porch", "side porch", "wrap around"),
+    deck: has(outdoor, "deck"),
+    floor_wood: has(floors, "wood", "bamboo", "parquet"),
+    floor_tile: has(floors, "tile", "stone", "marble", "slate", "terrazzo"),
+    floor_carpet: has(floors, "carpet"),
+    floor_vinyl_laminate: has(floors, "vinyl", "laminate", "linoleum"),
+    stone_counters: r.stone_counters,
+    center_island: r.center_island,
+    high_ceilings: r.high_ceilings || mentionsHighCeilings(description),
+    primary_walk_in_closet: r.primary_walk_in_closet,
+    primary_double_vanity: r.primary_double_vanity,
+    primary_walk_in_shower: r.primary_walk_in_shower,
+    fireplace:
+      (fireplaces ?? 0) > 0 || !!has(heating, "fireplace(s)", "fireplace insert") || r.fireplace || mentionsFireplace(description),
+    home_office: photoOffice || r.office_room || mentionsHomeOffice(description),
+    ext_brick: has(ext, "brick", "brick veneer"),
+    ext_stone: has(ext, "stone", "stone veneer"),
+    ext_hardiplank: has(ext, "hardiplank type", "cement siding"),
+    ext_stucco: has(ext, "stucco", "synthetic stucco"),
+    ext_wood: has(ext, "frame", "wood siding", "board & batten siding", "cedar", "clapboard", "shake siding"),
+    view_trees: has(view, "trees/woods", "park/greenbelt"),
+    view_hill_country: has(view, "hill country"),
+    view_city: has(view, "city", "downtown", "skyline", "city lights"),
+    view_water: has(view, "lake", "river", "creek/stream", "water", "pond", "marina", "canal"),
+    lot_large_trees: has(lot, "trees-large (over 40 ft)", "trees-heavy", "many trees"),
+    lot_greenbelt: has(lot, "greenbelt"),
+    lot_cul_de_sac: has(lot, "cul-de-sac"),
+    lot_corner: has(lot, "corner lot"),
+    lot_private: has(lot, "private"),
+    amen_pool: amenPool,
+    amen_park_trails: has(amen, "park", "trail(s)"),
+    amen_dog_park: has(amen, "dog park"),
+    amen_gated: has(amen, "gated", "controlled access"),
+    amen_gym: has(amen, "fitness center", "exercise room", "gym"),
+    ...kw,
+    half_baths: toNum(d.numBathroomsHalf) ?? 0,
+    stories: r.stories,
+    garage_spaces: toNum(d.numGarageSpaces),
+    hoa_fee: hoa,
+    estimate_value: toNum(raw.estimate?.value),
+    original_price: toNum(raw.originalPrice),
+    days_on_market: dom,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -250,6 +425,8 @@ export function normalizeListing(raw: RawListing): Listing {
   const propertyType = toStr(d.propertyType);
   const style = toStr(d.style);
   const listDate = toStr(raw.listDate);
+  const homeType = homeTypeFor(propertyType, style);
+  const description = stripSampleData(toStr(d.description));
 
   return {
     id: raw.mlsNumber,
@@ -266,14 +443,15 @@ export function normalizeListing(raw: RawListing): Listing {
     sqft: sqft && sqft > 0 ? sqft : null,
     year_built: yearBuilt && yearBuilt > 1700 ? yearBuilt : null,
     lot_acres: toNum(raw.lot?.acres),
-    home_type: homeTypeFor(propertyType, style),
+    home_type: homeType,
     property_type_label: style && style !== "See Remarks" ? style : propertyType,
     list_date: listDate && Number.isFinite(Date.parse(listDate)) ? new Date(listDate).toISOString() : null,
     days_on_market: toNum(raw.daysOnMarket),
     quality: qualityFor(raw),
     photos: photosFor(raw),
-    description: stripSampleData(toStr(d.description)),
+    description,
     facts: factsFor(raw, sqft, price),
-    image_score: toNum(raw.score),
+    attrs: attrsFor(raw, homeType, description),
+    under_contract: toStr(raw.lastStatus)?.toLowerCase() === "sc",
   };
 }

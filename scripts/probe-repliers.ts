@@ -1,16 +1,13 @@
 /**
  * Live smoke test for the provider layer. Never prints the API key.
  *
- *   npx tsx scripts/probe-repliers.ts            # pool search + cache check + one image ranking
- *   npx tsx scripts/probe-repliers.ts --no-image # skip the image-ranked call
+ *   npx tsx scripts/probe-repliers.ts   # pool search + cache check + attrs fill + getListing
  *
- * Costs 3-4 Repliers calls (2 pool pages + 1 image search + 1 getListing), spaced by the queue.
+ * Costs 3 Repliers calls (2 pool pages + 1 getListing), spaced by the queue.
  */
 import { config } from "../src/config.js";
 import { RepliersProvider } from "../src/provider/RepliersProvider.js";
-import { REGION_IDS, type Listing, type ListingQuery } from "../src/types.js";
-
-const LIGHT_QUERY = "bright airy natural light, sunny rooms";
+import { FLAG_ATTRS, NUMERIC_ATTRS, REGION_IDS, type Listing, type ListingQuery } from "../src/types.js";
 
 function regionCounts(listings: Listing[]): Record<string, number> {
   const c: Record<string, number> = Object.fromEntries([...REGION_IDS, "none"].map((r) => [r, 0]));
@@ -61,16 +58,14 @@ async function main() {
     console.log("normalized sample:\n" + JSON.stringify(sample(first.listings[0]), null, 2));
   }
 
-  if (!process.argv.includes("--no-image")) {
-    const ranked = await timed(`rankByImage("${LIGHT_QUERY}")`, () => provider.rankByImage(LIGHT_QUERY, query));
-    const scores = ranked.listings.map((l) => l.image_score ?? NaN);
-    const poolIds = new Set(first.listings.map((l) => l.id));
-    console.log(
-      `  returned=${ranked.listings.length} total=${ranked.total} score range=${Math.min(...scores).toFixed(4)}..${Math.max(...scores).toFixed(4)}` +
-        ` in-pool=${ranked.listings.filter((l) => poolIds.has(l.id)).length}`,
-    );
-    console.log("  top 3:", ranked.listings.slice(0, 3).map((l) => `${l.id} ${l.address} $${l.price} score=${l.image_score}`));
+  // attrs fill rate on the pool (non-null share per attr)
+  const fill: Record<string, string> = {};
+  for (const k of [...FLAG_ATTRS, ...NUMERIC_ATTRS]) {
+    const n = first.listings.filter((l) => l.attrs[k] != null).length;
+    fill[k] = `${Math.round((100 * n) / Math.max(1, first.listings.length))}%`;
   }
+  console.log("  attrs non-null:", fill);
+  console.log(`  under_contract=${first.listings.filter((l) => l.under_contract).length}`);
 
   const id = first.listings[0]?.id;
   if (id) {

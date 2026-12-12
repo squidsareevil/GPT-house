@@ -15,7 +15,9 @@ import { PhotoCarousel } from "./PhotoCarousel";
 const QUALITY: [QualityKey, string][] = [
   ["kitchen", "Kitchen"],
   ["bathroom", "Bathrooms"],
+  ["bedroom", "Bedrooms"],
   ["living", "Living areas"],
+  ["dining", "Dining"],
   ["exterior", "Exterior"],
   ["overall", "Overall"],
 ];
@@ -43,6 +45,8 @@ export function Details({ home, round, backLabel, onBack }: Props) {
   }, [home.listing_id]);
 
   const h: HomeCard = { ...home, ...(full ?? {}), slot: home.slot, stretch_reason: home.stretch_reason, why: home.why };
+  // The card's factors were scored for this round; details may carry none.
+  const factors = (home.top_factors?.length ? home.top_factors : full?.top_factors) ?? [];
   const facts = full ? factRows(full) : [];
 
   return (
@@ -55,12 +59,22 @@ export function Details({ home, round, backLabel, onBack }: Props) {
 
       <div class="details__grid">
         <div>
-          <div class="details__price">{moneyFull(h.price)}</div>
+          <div class="details__price">
+            {moneyFull(h.price)}
+            {h.under_contract && <span class="badge badge--contract">Under contract</span>}
+          </div>
           <div class="details__spec">{specLine(h)}</div>
           <h2 class="details__addr">{h.address}</h2>
           <div class="muted">{placeLine(h)}</div>
           {h.stretch_reason && <p class="tile__stretch">{h.stretch_reason}</p>}
           {h.why && <p class="tile__why">{h.why}</p>}
+          {factors.length > 0 && (
+            <ul class="factors" aria-label="What lifts it for you">
+              {factors.map((f) => (
+                <li key={f.feature}>{f.label}</li>
+              ))}
+            </ul>
+          )}
         </div>
         <div class="details__rate">
           <VerdictButtons home={h} round={round} />

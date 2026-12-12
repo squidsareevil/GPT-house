@@ -4,12 +4,13 @@
  * user can keep asking things while browsing.
  */
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Common, HomeCard, ListOutput, Rule, SavedOutput, Sort } from "../contract";
-import { criteriaLines } from "../format";
+import type { Common, HomeCard, ListOutput, SavedOutput, Sort } from "../contract";
+import { criteriaLines, strengthLevel, weightLean } from "../format";
 import { callTool } from "../host";
 import { useRatings } from "../ratings";
 import { HomeTile } from "./HomeTile";
 import { ChevronLeft, Cross, Sparkle } from "./Icons";
+import { Strength } from "./LearnedStrip";
 
 export type Tab = "list" | "saved";
 
@@ -19,10 +20,11 @@ interface Props {
   /** Data the model already fetched (when show_list / show_saved opened this widget). */
   initialList: ListOutput | null;
   initialSaved: SavedOutput | null;
-  busyRules: Set<string>;
+  busyWeights: Set<string>;
   onTab(t: Tab): void;
   onServerState(s: Common): void;
-  onRemoveRule(id: string): void;
+  /** × on a weight: update_preferences { reset: [feature] }. */
+  onResetWeight(feature: string): void;
   onEditCriteria(): void;
   onBackToRounds(): void;
   onOpenHome(h: HomeCard): void;
@@ -63,7 +65,7 @@ export function Browse(p: Props) {
   );
 }
 
-function Rail({ meta, busyRules, onRemoveRule, onEditCriteria }: Props) {
+function Rail({ meta, busyWeights, onResetWeight, onEditCriteria }: Props) {
   return (
     <aside class="rail" aria-label="What I've learned">
       <h2 class="rail__title">
@@ -75,23 +77,25 @@ function Rail({ meta, busyRules, onRemoveRule, onEditCriteria }: Props) {
         <>
           {meta.learned_summary && <p class="rail__summary">{meta.learned_summary}</p>}
           <ul class="rules">
-            {[...meta.learned]
-              .sort((a, b) => b.created_at - a.created_at)
-              .map((rule) => (
-                <li key={rule.id} class={`rule ${busyRules.has(rule.id) ? "is-busy" : ""}`}>
-                  <div>
-                    <div class="rule__label">{rule.attribute === "note" ? `Noted: ${rule.label}` : rule.label}</div>
-                    <div class="rule__source muted">{sourceText(rule)}</div>
+            {meta.learned.map((w) => (
+              <li key={w.feature} class={`rule rule--${w.direction === "less" ? "pass" : "like"} ${busyWeights.has(w.feature) ? "is-busy" : ""}`}>
+                <div>
+                  <div class="rule__label">{w.label}</div>
+                  <div class="rule__lean">
+                    <Strength level={strengthLevel(w.strength)} label={w.strength} />
+                    <span>{weightLean(w)}</span>
                   </div>
-                  <button type="button" class="icon-btn" aria-label={`Forget "${rule.label}"`} onClick={() => onRemoveRule(rule.id)}>
-                    <Cross width={14} height={14} />
-                  </button>
-                </li>
-              ))}
+                  {w.reasons[0] && <div class="rule__reason muted">{w.reasons[0]}</div>}
+                </div>
+                <button type="button" class="icon-btn" aria-label={`Forget "${w.label}"`} onClick={() => onResetWeight(w.feature)}>
+                  <Cross width={14} height={14} />
+                </button>
+              </li>
+            ))}
           </ul>
         </>
       )}
-      <p class="rail__hint muted">Wrong guess? Tap × or just tell me in chat.</p>
+      <p class="rail__hint muted">These nudge the ranking; they never hide a home. Wrong guess? Tap × or just tell me in chat.</p>
 
       <h3 class="rail__sub">Your basics</h3>
       <ul class="rail__criteria">
@@ -105,12 +109,6 @@ function Rail({ meta, busyRules, onRemoveRule, onEditCriteria }: Props) {
       </button>
     </aside>
   );
-}
-
-function sourceText(rule: Rule): string {
-  if (rule.source === "chip") return rule.chip ? `From "${rule.chip}"` : "From your ratings";
-  if (rule.source === "text") return rule.attribute === "note" ? "From your notes (not scored)" : "From what you wrote";
-  return "Added by you";
 }
 
 function ListPane({ initial, onServerState, onOpenHome }: { initial: ListOutput | null; onServerState(s: Common): void; onOpenHome(h: HomeCard): void }) {

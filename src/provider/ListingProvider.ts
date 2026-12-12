@@ -10,14 +10,11 @@ import type { Listing, ListingPage, ListingQuery } from "../types.js";
  * stripping) live underneath this interface, never above it.
  */
 export interface ListingProvider {
-  /** Filtered search. When `query.rank_by_image` is set, results are ranked by photo similarity. */
-  search(query: ListingQuery): Promise<ListingPage>;
   /**
-   * Rank listings by photo similarity to `text` within `query`'s filters.
-   * Same call shape as search; kept separate so a provider without image search can return
-   * the plain search order (rank then carries no signal).
+   * Filtered search, newest listings first. Hard filters only (price, beds, baths, home type,
+   * region, excluded neighborhoods); under-contract listings are included (`under_contract`).
    */
-  rankByImage(text: string, query: ListingQuery): Promise<ListingPage>;
+  search(query: ListingQuery): Promise<ListingPage>;
   /** Full record for one listing. */
   getListing(id: string): Promise<Listing | null>;
 }

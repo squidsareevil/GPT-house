@@ -4,19 +4,23 @@ import type { AppConfig } from "../src/config.js";
 import { REGIONS, regionFor, regionsForWidget } from "../src/regions.js";
 import {
   CDN_BASE,
+  attrsFor,
   formatAddress,
   homeTypeFor,
   normalizeListing,
   stripSampleData,
   titleCase,
+  tokenSet,
   type RawListing,
 } from "../src/provider/normalize.js";
+import { KEYWORD_FLAGS, matchKeywords, mentionsFireplace, mentionsHighCeilings, mentionsHomeOffice } from "../src/engine/keywords.js";
+import { FLAG_ATTRS, NUMERIC_ATTRS } from "../src/types.js";
 import {
+  LISTING_FIELDS,
   ProviderError,
   RepliersProvider,
   buildFilterParams,
   mapParamFor,
-  qualityBinsAtLeast,
 } from "../src/provider/RepliersProvider.js";
 import { HttpError, RequestQueue, parseRetryAfter } from "../src/provider/requestQueue.js";
 import { ResponseCache, cacheKey } from "../src/provider/responseCache.js";
@@ -24,7 +28,8 @@ import { ResponseCache, cacheKey } from "../src/provider/responseCache.js";
 const fixture: RawListing[] = JSON.parse(
   readFileSync(new URL("./fixtures/repliers-listings.json", import.meta.url), "utf8"),
 );
-const [HOUSE, CONDO, DUPLEX] = fixture;
+/** HOUSE: house filed as class=condo (Parker Station). CONDO: Kramer condo. DUPLEX: excluded type, no rooms[]. UC: under-contract house with pool. */
+const [HOUSE, CONDO, DUPLEX, UC] = fixture;
 
 // ---------------------------------------------------------------------------
 // normalize
@@ -55,21 +60,24 @@ describe("normalize", () => {
     expect(homeTypeFor("Land", "Lot")).toBeNull();
   });
 
-  it("reads quantitative quality; exterior = front, falling back to back of structure", () => {
+  it("reads quantitative quality; exterior = front, falling back to back of structure; overall 0 = null", () => {
     const house = normalizeListing(HOUSE);
     const f = HOUSE.imageInsights!.summary!.quality!.quantitative!.features!;
     expect(house.quality.kitchen).toBeCloseTo(Number(f.kitchen));
     expect(house.quality.living).toBeCloseTo(Number(f.livingRoom));
-    expect(house.quality.exterior).toBeCloseTo(Number(f.frontOfStructure));
+    expect(house.quality.bedroom).toBeCloseTo(Number(f.bedroom));
+    expect(house.quality.dining).toBeCloseTo(Number(f.diningRoom));
     expect(house.quality.overall).toBeCloseTo(Number(HOUSE.imageInsights!.summary!.quality!.quantitative!.overall));
 
-    const duplex = normalizeListing(DUPLEX);
-    const df = DUPLEX.imageInsights!.summary!.quality!.quantitative!.features!;
-    expect(duplex.quality.exterior).toBeCloseTo(Number(df.backOfStructure));
+    const q = (features: Record<string, number>, overall: number) =>
+      normalizeListing({ mlsNumber: "XQ", imageInsights: { summary: { quality: { quantitative: { features, overall } } } } }).quality;
+    expect(q({ frontOfStructure: 3, backOfStructure: 5 }, 4).exterior).toBe(3);
+    expect(q({ backOfStructure: 5 }, 4).exterior).toBe(5);
+    expect(q({}, 0).overall).toBeNull();
 
     expect(normalizeListing(CONDO).quality.exterior).toBeNull();
     expect(normalizeListing({ mlsNumber: "X1" }).quality).toEqual({
-      kitchen: null, bathroom: null, living: null, exterior: null, overall: null,
+      kitchen: null, bathroom: null, bedroom: null, living: null, dining: null, exterior: null, overall: null,
     });
   });
 
@@ -99,21 +107,20 @@ describe("normalize", () => {
     ]);
   });
 
-  it("formats address, neighborhood, numbers, region and image score", () => {
+  it("formats address, neighborhood, numbers and region", () => {
     const house = normalizeListing(HOUSE);
     expect(house.id).toBe(HOUSE.mlsNumber);
     expect(house.address).toBe("7701 Saddle Up Dr");
     expect(house.neighborhood).toBe("Parker Station");
     expect(house.region).toBe(regionFor(house.lat, house.lng));
     expect(house.region).not.toBeNull();
-    expect(house.image_score).toBeCloseTo(0.65026283);
+    expect(house).not.toHaveProperty("image_score");
     expect(typeof house.sqft).toBe("number");
     expect(typeof house.year_built).toBe("number");
     expect(house.list_date).toMatch(/^\d{4}-\d{2}-\d{2}T/);
 
     const condo = normalizeListing(CONDO);
     expect(condo.address).toMatch(/^\d+ Kramer \w+ #19$/);
-    expect(condo.image_score).toBeNull();
     expect(condo.facts.listing_class).toBe("CondoProperty");
 
     expect(normalizeListing(DUPLEX).address).toBe("4408 Scottsdale Rd");
@@ -132,6 +139,162 @@ describe("normalize", () => {
     expect(f).toHaveProperty("flooring");
     expect(["yes", "no", null]).toContain(f.has_pool);
     expect(f.days_on_market).toBe(HOUSE.daysOnMarket ?? null);
+  });
+
+  it("flags under contract from lastStatus Sc", () => {
+    expect(UC.lastStatus).toBe("Sc");
+    expect(normalizeListing(UC).under_contract).toBe(true);
+    expect(normalizeListing(HOUSE).under_contract).toBe(false);
+    expect(normalizeListing({ mlsNumber: "X3" }).under_contract).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// attrs
+// ---------------------------------------------------------------------------
+
+describe("attrs", () => {
+  it("fills every FLAG_ATTR and NUMERIC_ATTR key", () => {
+    for (const raw of fixture) {
+      const a = normalizeListing(raw).attrs;
+      for (const k of [...FLAG_ATTRS, ...NUMERIC_ATTRS]) expect(a, `${raw.mlsNumber} ${k}`).toHaveProperty(k);
+      for (const k of FLAG_ATTRS) expect([true, false, null]).toContain(a[k]);
+    }
+  });
+
+  it("reads rooms[]: stories, primary on main, counters, island, primary bath, ceilings", () => {
+    const h = normalizeListing(HOUSE).attrs; // primary suite on Second, quartz in primary bath, high ceilings
+    expect(h).toMatchObject({
+      stories: 2, primary_on_main: false, stone_counters: true, center_island: false, high_ceilings: true,
+      primary_double_vanity: true, primary_walk_in_closet: false, primary_walk_in_shower: false,
+    });
+    const uc = normalizeListing(UC).attrs; // primary on Main, center island, Main + Second
+    expect(uc).toMatchObject({ stories: 2, primary_on_main: true, center_island: true, stone_counters: true });
+    const c = normalizeListing(CONDO).attrs; // rooms on Second and Third
+    expect(c).toMatchObject({ stories: 2, primary_on_main: false, center_island: true, high_ceilings: true });
+
+    // No rooms[] -> room-derived attrs unknown; text-derived ones default to false
+    const d = normalizeListing(DUPLEX).attrs;
+    expect(DUPLEX.rooms).toEqual([]);
+    expect(d).toMatchObject({ stories: null, primary_on_main: null, stone_counters: null, center_island: null, primary_double_vanity: null });
+    expect(d.high_ceilings).toBe(false);
+    expect(d.fireplace).toBe(false);
+    expect(d.home_office).toBe(false);
+
+    // Main and First are the same floor
+    const levels = attrsFor({ mlsNumber: "XL", rooms: [{ description: "Primary Bedroom", level: "First" }, { level: "Main" }, { level: "Upper" }] }, "house", "");
+    expect(levels).toMatchObject({ stories: 2, primary_on_main: true });
+  });
+
+  it("maps comma-list fields; None = false, See Remarks / missing = null", () => {
+    const h = normalizeListing(HOUSE).attrs;
+    expect(h).toMatchObject({
+      covered_patio: true, porch: false, deck: false,
+      floor_carpet: true, floor_vinyl_laminate: true, floor_wood: false,
+      ext_stone: true, ext_hardiplank: true, ext_wood: true, ext_brick: false, // Frame counts as wood
+      view_trees: true, view_hill_country: true, view_city: true, view_water: false,
+      lot_greenbelt: true, lot_cul_de_sac: true, lot_corner: true, lot_private: true, lot_large_trees: false,
+      amen_park_trails: true, amen_dog_park: true, amen_pool: false, amen_gated: false,
+      private_pool: false,
+    });
+    const uc = normalizeListing(UC).attrs;
+    expect(uc.private_pool).toBe(true); // "In Ground, Pool/Spa Combo"
+    expect(uc.amen_pool).toBeNull(); // nearby.amenities ["See Remarks"]
+    expect(uc.view_city).toBe(false); // viewType "None"
+
+    expect(tokenSet("See Remarks")).toBeNull();
+    expect(tokenSet(null, "")).toBeNull();
+    expect(tokenSet("None")).toEqual(new Set());
+    expect(tokenSet("Tile, See Remarks")).toEqual(new Set(["tile"]));
+    const blank = attrsFor({ mlsNumber: "XB", details: { swimmingPool: "See Remarks", viewType: "None", flooringType: "No Carpet, Tile" } }, "house", "");
+    expect(blank).toMatchObject({ private_pool: null, view_water: false, floor_carpet: false, floor_tile: true, covered_patio: null, ext_brick: null, lot_corner: null, amen_gym: null });
+  });
+
+  it("treats a condo's listed pool as the building pool", () => {
+    const a = attrsFor({ mlsNumber: "XC", details: { swimmingPool: "In Ground" }, nearby: { amenities: ["None"] } }, "condo", "");
+    expect(a).toMatchObject({ private_pool: false, amen_pool: true });
+  });
+
+  it("applies blank rules for HOA and half baths", () => {
+    expect(normalizeListing(UC).attrs).toMatchObject({ hoa_fee: 0, half_baths: 0 }); // blank on a house
+    expect(normalizeListing(HOUSE).attrs).toMatchObject({ hoa_fee: 60, half_baths: 1 });
+    expect(attrsFor({ mlsNumber: "XH", details: {} }, "condo", "").hoa_fee).toBeNull();
+    expect(attrsFor({ mlsNumber: "XH", details: {} }, "townhome", "").hoa_fee).toBeNull();
+    expect(attrsFor({ mlsNumber: "XH", details: { HOAFee: "325" } }, "condo", "").hoa_fee).toBe(325);
+    expect(attrsFor({ mlsNumber: "XH", details: { numBathroomsHalf: 2 } }, "house", "").half_baths).toBe(2);
+  });
+
+  it("reads estimate, original price, days on market, garage", () => {
+    const a = normalizeListing(UC).attrs;
+    expect(a.estimate_value).toBe(UC.estimate!.value);
+    expect(a.original_price).toBe(UC.originalPrice);
+    expect(a.days_on_market).toBe(UC.simpleDaysOnMarket);
+    expect(a.garage_spaces).toBe(Number(UC.details!.numGarageSpaces));
+  });
+
+  it("derives fireplace, home office and high ceilings from fields, photos and text", () => {
+    const base = { mlsNumber: "XF" } as RawListing;
+    expect(attrsFor({ ...base, details: { numFireplaces: 1 } }, "house", "").fireplace).toBe(true);
+    expect(attrsFor({ ...base, details: { heating: "Central, Fireplace(s)" } }, "house", "").fireplace).toBe(true);
+    expect(attrsFor(base, "house", "Cozy living room with a wood-burning fireplace.").fireplace).toBe(true);
+    expect(attrsFor(base, "house", "Fire pit in the yard.").fireplace).toBe(false);
+    expect(attrsFor({ ...base, imageInsights: { images: [{ image: "a.jpg", classification: { imageOf: "Office" } }] } }, "house", "").home_office).toBe(true);
+    expect(attrsFor({ ...base, rooms: [{ description: "Office", level: "Main" }] }, "house", "").home_office).toBe(true);
+    expect(attrsFor(base, "house", "Vaulted ceilings in the family room.").high_ceilings).toBe(true);
+  });
+
+  it("reads kw_* flags from the description", () => {
+    const uc = normalizeListing(UC);
+    expect(uc.attrs).toMatchObject(matchKeywords(uc.description));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// keywords
+// ---------------------------------------------------------------------------
+
+describe("keywords", () => {
+  const on = (text: string) => Object.entries(matchKeywords(text)).filter(([, v]) => v).map(([k]) => k).sort();
+
+  it("matches each flag's phrases, case-insensitive", () => {
+    for (const [flag, phrases] of Object.entries(KEYWORD_FLAGS)) {
+      for (const p of phrases) expect(matchKeywords(`Lovely home. ${p.toUpperCase()} throughout.`)[flag as keyof typeof KEYWORD_FLAGS], `${flag}: ${p}`).toBe(true);
+    }
+    expect(Object.values(matchKeywords(""))).toEqual(Object.keys(KEYWORD_FLAGS).map(() => false));
+  });
+
+  it("handles apostrophe and spacing variants", () => {
+    expect(on("A chefs kitchen")).toEqual(["kw_chefs_kitchen"]);
+    expect(on("A chef’s kitchen")).toEqual(["kw_chefs_kitchen"]);
+    expect(on("Open floorplan")).toEqual(["kw_open_floor_plan"]);
+    expect(on("open-concept living")).toEqual(["kw_open_floor_plan"]);
+    expect(on("at the end of a cul de sac")).toEqual(["kw_quiet_street"]);
+    expect(on("Light filled rooms")).toEqual(["kw_natural_light"]);
+    expect(on("Midcentury modern")).toEqual(["kw_original_character"]);
+  });
+
+  it("respects word boundaries", () => {
+    expect(on("Located in Brighton Estates near Brightwood")).toEqual([]);
+    expect(on("Quality craftsmanship and characteristic details")).toEqual([]);
+    expect(on("A casual padua courtyard")).toEqual([]); // "adu" inside words
+    expect(on("Brightness and an overlook")).toEqual([]);
+    expect(on("Custom builder finishes")).toEqual(["kw_new_construction"]);
+    expect(on("Historic Hyde Park; walk to UT")).toEqual(["kw_original_character", "kw_walkable"]);
+  });
+
+  it("text helpers skip obvious false positives", () => {
+    expect(mentionsHomeOffice("A dedicated home office")).toBe(true);
+    expect(mentionsHomeOffice("Private study with French doors")).toBe(true);
+    expect(mentionsHomeOffice("Near the post office")).toBe(false);
+    expect(mentionsHomeOffice("Across from an office park")).toBe(false);
+    expect(mentionsHomeOffice("Ground-floor office/retail space")).toBe(false);
+    expect(mentionsHomeOffice("Land Study and survey available")).toBe(false);
+    expect(mentionsHomeOffice("The primary suite is a study in comfort")).toBe(false);
+    expect(mentionsFireplace("Two fireplaces")).toBe(true);
+    expect(mentionsFireplace("No fireplace")).toBe(false);
+    expect(mentionsHighCeilings("10-foot ceilings throughout")).toBe(true);
+    expect(mentionsHighCeilings("soaring ceilings")).toBe(true);
+    expect(mentionsHighCeilings("ceiling fans in every room")).toBe(false);
   });
 });
 
@@ -325,14 +488,17 @@ function makeProvider(fetchImpl: typeof fetch) {
 
 describe("RepliersProvider", () => {
   it("pushes filters down: both classes, styles, multipolygon map, newest first", () => {
-    const p = buildFilterParams({ price_max: 600_000, beds_min: 3, baths_min: 2.5, home_types: ["house", "condo"], quality_min: { kitchen: 4, overall: 3.5 } });
+    const p = buildFilterParams({ price_max: 600_000, beds_min: 3, baths_min: 2.5, home_types: ["house", "condo"] });
     expect(p).toMatchObject({
       status: "A", type: "sale", city: "Austin", class: ["residential", "condo"], propertyType: "Residential",
       style: ["Single Family Residence", "Condominium", "Apartment"],
-      maxPrice: 600000, minBeds: 3, minBaths: 2, minQuality: 3.5,
-      kitchenQuality: ["above average", "excellent"],
+      maxPrice: 600000, minBeds: 3, minBaths: 2,
     });
-    expect(qualityBinsAtLeast(3.5)).toEqual(["average", "above average", "excellent"]);
+    // No quality pushdown, no under-contract exclusion (engine filters those)
+    expect(Object.keys(p).filter((k) => /quality|lastStatus/i.test(k))).toEqual([]);
+    for (const f of ["rooms", "nearby.amenities", "estimate.value", "lastStatus", "originalPrice", "simpleDaysOnMarket", "details", "lot", "imageInsights"])
+      expect(LISTING_FIELDS.split(",")).toContain(f);
+    expect(LISTING_FIELDS).not.toMatch(/score/);
     const map = JSON.parse(mapParamFor(["central", "east"]));
     expect(map).toHaveLength(2);
     expect(map[0][0][0]).toEqual(map[0][0][map[0][0].length - 1]);
@@ -375,29 +541,9 @@ describe("RepliersProvider", () => {
     expect(excl.listings.map((l) => l.id)).toEqual([CONDO.mlsNumber]); // all houses are in Parker Station
   });
 
-  it("sends imageSearchItems in one POST with the same filters", async () => {
-    let req: { url: string; init: RequestInit } | null = null;
-    const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      req = { url: String(url), init: init! };
-      return jsonResponse({ page: 1, numPages: 1, count: 50, listings: [HOUSE] });
-    }) as unknown as typeof fetch;
-    const provider = makeProvider(fetchImpl);
-    const res = await provider.rankByImage("bright airy natural light", { price_max: 600_000, regions: ["east"] });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(req!.init.method).toBe("POST");
-    const body = JSON.parse(String(req!.init.body));
-    expect(body.imageSearchItems).toEqual([{ type: "text", value: "bright airy natural light", boost: 1 }]);
-    expect(JSON.parse(body.map)).toHaveLength(1);
-    const u = new URL(req!.url);
-    expect(u.searchParams.get("maxPrice")).toBe("600000");
-    expect(u.searchParams.get("resultsPerPage")).toBe("50");
-    expect(u.searchParams.has("pageNum")).toBe(false);
-    const headers = req!.init.headers as Record<string, string>;
-    expect(headers["REPLIERS-API-KEY"]).toBe("test-key");
-    // HOUSE is in east? only kept if regionFor agrees
-    const expected = normalizeListing(HOUSE).region === "east" ? 1 : 0;
-    expect(res.listings).toHaveLength(expected);
-    if (expected) expect(res.listings[0].image_score).toBeCloseTo(0.65026283);
+  it("has no image search", () => {
+    const provider = makeProvider(vi.fn() as unknown as typeof fetch);
+    expect((provider as unknown as Record<string, unknown>).rankByImage).toBeUndefined();
   });
 
   it("retries a 429 then succeeds; maps hard failures to ProviderError", async () => {

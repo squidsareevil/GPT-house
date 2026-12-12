@@ -218,7 +218,10 @@ textarea::placeholder, input::placeholder { color: var(--text-3); }
 .pill__sign { font-weight: 700; }
 .pill--like .pill__sign { color: var(--like); }
 .pill--pass .pill__sign { color: var(--pass); }
-.pill--note { border-style: dashed; }
+.strength { display: inline-flex; gap: 2px; margin-left: 2px; }
+.strength__dot { width: 4px; height: 4px; border-radius: 50%; background: var(--border); }
+.pill--like .strength__dot.is-on { background: var(--like); }
+.pill--pass .strength__dot.is-on { background: var(--pass); }
 .pill--more { padding-right: 10px; color: var(--text-2); }
 .pill__x { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 0; background: none; color: var(--text-3); }
 .pill__x:hover { background: var(--surface-3); color: var(--text); }
@@ -266,6 +269,12 @@ textarea::placeholder, input::placeholder { color: var(--text-3); }
 .tag--stretch { background: #f2b45a; color: #3a2400; }
 .tag--saved { background: var(--like); color: var(--on-like); }
 .tag--passed { background: #555; color: #fff; }
+.badge { display: inline-block; vertical-align: middle; margin-left: 8px; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.badge--contract { background: #2d2d2b; color: #fff; }
+.factors { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.factors li { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--text); }
+.factors li::before { content: "+ "; font-weight: 700; color: var(--accent); }
+.tag--contract { left: auto; right: 8px; background: #2d2d2b; color: #fff; }
 
 .verdict { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px 12px; }
 .verdict__btn {
@@ -366,6 +375,11 @@ textarea::placeholder, input::placeholder { color: var(--text-3); }
 .rule { display: flex; align-items: center; justify-content: space-between; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 7px 6px 7px 10px; }
 .rule__label { font-weight: 600; font-size: 13px; }
 .rule__source { font-size: 12px; }
+.rule__lean { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); margin-top: 1px; }
+.rule__lean .strength__dot.is-on { background: var(--accent); }
+.rule--pass .rule__lean .strength__dot.is-on { background: var(--pass); }
+.rule__reason { font-size: 12px; margin-top: 2px; }
+.rule > div { min-width: 0; }
 .rail__hint { font-size: 12px; margin-top: 10px; }
 .rail__sub { font-size: 13px; margin: 22px 0 6px; }
 .rail__criteria { list-style: none; margin: 0 0 6px; padding: 0; font-size: 13px; display: grid; gap: 2px; }
@@ -401,3 +415,17 @@ textarea::placeholder, input::placeholder { color: var(--text-3); }
   .verdict { padding: 6px 10px 10px; }
   .verdict__btn span { display: none; }
 }
+
+/* Waiting for the model (start_search with notes) ----------------------- */
+
+.waiting__head { display: flex; align-items: center; gap: 10px; }
+.waiting__title { font-weight: 700; font-size: 15px; }
+.waiting__spin {
+  width: 16px; height: 16px; border-radius: 50%; flex: none;
+  border: 2px solid var(--accent-soft); border-top-color: var(--accent);
+  animation: spin 0.9s linear 12; /* stops after ~10 s so an old card doesn't spin forever */
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.waiting__notes { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: 14px; }
+.waiting__sub { font-size: 13px; margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) { .waiting__spin { animation: none; } }

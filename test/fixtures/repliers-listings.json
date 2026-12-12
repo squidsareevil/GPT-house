@@ -1,157 +1,168 @@
 [
   {
     "mlsNumber": "ACT2599358",
+    "class": "CondoProperty",
     "listPrice": 510000,
     "listDate": "2026-11-28T00:00:00.000-00:00",
     "daysOnMarket": 5,
+    "simpleDaysOnMarket": 15,
+    "originalPrice": 510000,
+    "lastStatus": "New",
     "address": {
       "area": "Travis",
-      "zip": "78724",
-      "country": "US",
       "city": "Austin",
-      "streetNumber": "7701",
-      "unitNumber": null,
+      "country": "US",
+      "district": null,
+      "majorIntersection": null,
+      "neighborhood": "PARKER STATION",
       "streetDirection": null,
       "streetName": "Saddle Up",
-      "streetDirectionPrefix": null,
-      "district": null,
+      "streetNumber": "7701",
       "streetSuffix": "DR",
-      "neighborhood": "PARKER STATION",
+      "unitNumber": null,
+      "zip": "78724",
       "state": "TX",
-      "majorIntersection": null,
       "communityCode": null,
+      "streetDirectionPrefix": null,
       "addressKey": "7701saddleupdriveaustin"
     },
     "map": {
       "latitude": 30.304804,
-      "point": "POINT (-97.630314 30.304804)",
-      "longitude": -97.630314
+      "longitude": -97.630314,
+      "point": "POINT (-97.630314 30.304804)"
     },
     "images": [
-      "sample/IMG-ACT2599358_16.jpg",
       "sample/IMG-ACT2599358_0.jpg",
       "sample/IMG-ACT2599358_1.jpg",
       "sample/IMG-ACT2599358_2.jpg",
-      "sample/IMG-ACT2599358_3.jpg"
+      "sample/IMG-ACT2599358_3.jpg",
+      "sample/IMG-ACT2599358_4.jpg",
+      "sample/IMG-ACT2599358_5.jpg",
+      "sample/IMG-ACT2599358_6.jpg",
+      "sample/IMG-ACT2599358_7.jpg"
     ],
     "details": {
-      "numKitchens": null,
-      "numParkingSpaces": 6,
-      "laundryLevel": null,
-      "zoningDescription": null,
-      "certificationLevel": null,
-      "den": null,
-      "yearBuilt": "2021",
-      "balcony": "Covered, Patio",
-      "exteriorConstruction1": "Frame, HardiPlank Type, Masonry – All Sides, Stone",
-      "elevator": null,
-      "exteriorConstruction2": null,
-      "roofMaterial": "Composition, Shingle",
-      "zoning": null,
+      "airConditioning": "Ceiling Fan(s), Central Air",
       "basement1": null,
       "basement2": null,
-      "sqft": "2367",
-      "handicappedEquipped": "Smart Technology",
-      "heating": "Central",
-      "numRooms": null,
-      "landscapeFeatures": null,
-      "landSewer": null,
-      "energyCertification": null,
-      "numBathrooms": 3,
-      "greenPropertyInformationStatement": null,
-      "liveStreamEventURL": null,
-      "zoningType": null,
-      "landAccessType": null,
-      "businessSubType": null,
-      "numKitchensPlus": null,
-      "bathrooms": [],
-      "swimmingPool": "None",
-      "constructionStyleSplitLevel": null,
-      "leaseTerms": null,
-      "numRoomsPlus": null,
-      "flooringType": "Carpet, Laminate, See Remarks",
-      "farmType": null,
-      "landDisposition": null,
-      "viewType": "City, City Lights, Downtown, Hill Country, Panoramic, Park/Greenbelt",
-      "waterfront": null,
-      "style": "Single Family Residence",
-      "loadingType": null,
-      "numGarageSpaces": 2,
-      "parkCostMonthly": null,
-      "airConditioning": "Ceiling Fan(s), Central Air",
-      "familyRoom": null,
-      "constructionStatus": null,
-      "numBedrooms": 4,
+      "centralVac": null,
+      "den": null,
       "description": "**** SAMPLE DATA **** Absolutely stunning Greenbelt & Downtown Austin Skyline views from this gorgeous architectural home that is perched on an oversized corner lot just 15 min from UT and the downtown entertainment district! From the moment you walk up you are greeted by modern upgrades like a glass inlay front door that leads to an amazing open floorplan w beautiful Wood Metro flooring, tall ceilings & lots of big picture windows that boast views all the way to downtown & bring in tons of natural light making this a bright & happy home! The Gourmet kitchen is any chefs dream w 22+ cabinets w brushed nickel hardware, huge Quartz super island, deep farm sink w gooseneck faucet, stainless steel appliances w 5 burner gas range, tasteful gray subway backsplash & big WIP! The oversized primary has motivational views out both windows & a spa like bath w double Quartz vanities, waterfall chrome fixtures, big WIS w tile surround & glass doors + huge WIC! The secondary bath areas are accented w custom mirrors, chair railing, wood accent walls & classic tile surround tubs! The backyard is an absolute show stopper w a lovely covered patio, sitting area, wrought iron fencing & peaceful panoramic views all the way to DT Austin! It is private & quiet & the perfect place to entertain friends & family.  This location is amazing b/c its just a short trip to downtown but also easy access on the Tolls to the new Apple Campus, Dell Computers, Samsung or the new Tesla Giga Factory.  Its rare to get newer construction w these views of the city in a great neighborhood. You can walk to the fishing pond, park & pool or its a short trip to coffee shops, shopping & tons of yummy restaurants! What an amazing place to live! **** SAMPLE DATA ****",
+      "elevator": null,
+      "exteriorConstruction1": "Frame, HardiPlank Type, Masonry – All Sides, Stone",
+      "exteriorConstruction2": null,
       "extras": "Dishwasher, Disposal, Gas Range, Microwave, Plumbed For Ice Maker, Free-Standing Gas Range, Stainless Steel Appliance(s), Water Heater",
-      "livingAreaMeasurement": null,
-      "patio": "Covered, Patio",
-      "amperage": null,
-      "centralAirConditioning": null,
       "furnished": null,
-      "foundationType": "Slab",
-      "sewer": "Public Sewer",
+      "garage": null,
+      "heating": "Central",
+      "numBathrooms": 3,
+      "numBathroomsPlus": null,
+      "numBedrooms": 4,
+      "numBedroomsPlus": null,
+      "numFireplaces": null,
+      "numGarageSpaces": 2,
+      "numParkingSpaces": 6,
+      "numRooms": null,
+      "numRoomsPlus": null,
+      "patio": "Covered, Patio",
       "propertyType": "Residential",
-      "HOAFee": "60",
+      "sqft": "2367",
+      "style": "Single Family Residence",
+      "swimmingPool": "None",
+      "virtualTourUrl": "https://my.homediary.com/u/477934",
+      "yearBuilt": "2021",
+      "landAccessType": null,
+      "landSewer": null,
+      "viewType": "City, City Lights, Downtown, Hill Country, Panoramic, Park/Greenbelt",
+      "zoningDescription": null,
+      "analyticsClick": null,
+      "moreInformationLink": null,
+      "alternateURLVideoLink": "https://my.homediary.com/477934",
+      "flooringType": "Carpet, Laminate, See Remarks",
+      "foundationType": "Slab",
+      "landscapeFeatures": null,
+      "fireProtection": "Smoke Detector(s)",
+      "roofMaterial": "Composition, Shingle",
+      "farmType": null,
+      "zoningType": null,
+      "businessType": null,
+      "businessSubType": null,
+      "landDisposition": null,
+      "storageType": null,
+      "constructionStyleSplitLevel": null,
+      "constructionStatus": null,
+      "loadingType": null,
+      "ceilingType": null,
+      "liveStreamEventURL": null,
+      "energuideRating": null,
+      "amperage": null,
+      "sewer": "Public Sewer",
+      "familyRoom": null,
+      "zoning": null,
+      "driveway": null,
+      "leaseTerms": null,
+      "centralAirConditioning": null,
+      "certificationLevel": null,
+      "energyCertification": null,
+      "parkCostMonthly": null,
       "commonElementsIncluded": null,
+      "greenPropertyInformationStatement": null,
+      "handicappedEquipped": "Smart Technology",
+      "laundryLevel": null,
+      "balcony": "Covered, Patio",
+      "numKitchens": null,
+      "numKitchensPlus": null,
+      "sqftRange": null,
       "numDrivewaySpaces": null,
+      "HOAFee": "60",
       "HOAFee2": null,
       "HOAFee3": null,
-      "numBathroomsPlus": 1,
-      "ceilingType": null,
       "waterSource": "Public",
-      "numBedroomsPlus": null,
-      "garage": null,
-      "centralVac": null,
-      "sqftRange": null,
-      "driveway": null,
-      "numFireplaces": null,
-      "energuideRating": null,
-      "fireProtection": "Smoke Detector(s)",
-      "storageType": null,
-      "analyticsClick": null,
-      "businessType": null
+      "livingAreaMeasurement": null,
+      "waterfront": null,
+      "bathrooms": [],
+      "numBathroomsHalf": 1
     },
     "lot": {
-      "taxLot": null,
+      "acres": 0.14,
+      "depth": null,
       "irregular": null,
-      "source": null,
       "legalDescription": "LOT 1 BLK P PARKER CREEK RANCH PHS 3",
       "measurement": null,
-      "dimensionsSource": null,
-      "features": "Greenbelt, Bluff, Corner Lot, Cul-De-Sac, Curbs, Level, Native Plants, Near Golf Course, Private, Sprinkler - Automatic, Sprinklers In Rear, Sprinklers In Front, Trees-Small (Under 20 Ft)",
-      "depth": null,
-      "size": "6098.4",
       "width": null,
+      "size": "6098.4",
+      "source": null,
+      "dimensionsSource": null,
+      "dimensions": "50X120",
       "squareFeet": 6098.4,
-      "acres": 0.14,
-      "dimensions": "50X120"
+      "features": "Greenbelt, Bluff, Corner Lot, Cul-De-Sac, Curbs, Level, Native Plants, Near Golf Course, Private, Sprinkler - Automatic, Sprinklers In Rear, Sprinklers In Front, Trees-Small (Under 20 Ft)",
+      "taxLot": null
     },
     "condominium": {
-      "pets": null,
-      "condoCorpNum": null,
-      "parkingType": "Attached, Door-Single, Garage, Garage Door Opener, Garage Faces Front",
-      "fees": {
-        "cableInlc": null,
-        "waterIncl": null,
-        "heatIncl": null,
-        "taxesIncl": null,
-        "parkingIncl": null,
-        "maintenance": 60,
-        "hydroIncl": null
-      },
-      "stories": null,
-      "propertyMgr": null,
-      "lockerLevel": null,
-      "unitNumber": null,
       "buildingInsurance": null,
-      "locker": null,
       "condoCorp": "PARKER STATION",
-      "sharesPercentage": null,
-      "ensuiteLaundry": null,
+      "condoCorpNum": null,
       "exposure": null,
       "lockerNumber": null,
+      "locker": null,
+      "parkingType": "Attached, Door-Single, Garage, Garage Door Opener, Garage Faces Front",
+      "pets": null,
+      "propertyMgr": null,
+      "stories": null,
+      "fees": {
+        "cableInlc": null,
+        "heatIncl": null,
+        "hydroIncl": null,
+        "maintenance": 60,
+        "parkingIncl": null,
+        "taxesIncl": null,
+        "waterIncl": null
+      },
       "lockerUnitNumber": null,
+      "ensuiteLaundry": null,
+      "sharesPercentage": null,
+      "lockerLevel": null,
+      "unitNumber": null,
       "amenities": []
     },
     "imageInsights": {
@@ -205,19 +216,102 @@
           }
         },
         {
-          "image": "sample/IMG-ACT2599358_16.jpg",
+          "image": "sample/IMG-ACT2599358_4.jpg",
           "classification": {
-            "imageOf": "Bedroom",
-            "prediction": 0.9985750914
+            "imageOf": "Living Room",
+            "prediction": 0.9895958304
           },
           "quality": {
-            "qualitative": "above average",
-            "quantitative": 4.3667402267
+            "qualitative": "excellent",
+            "quantitative": 5.1065940857
+          }
+        },
+        {
+          "image": "sample/IMG-ACT2599358_5.jpg",
+          "classification": {
+            "imageOf": "Living Room",
+            "prediction": 0.9855420589
+          },
+          "quality": {
+            "qualitative": "excellent",
+            "quantitative": 4.7981610298
+          }
+        },
+        {
+          "image": "sample/IMG-ACT2599358_6.jpg",
+          "classification": {
+            "imageOf": "Living Room",
+            "prediction": 0.9353812933
+          },
+          "quality": {
+            "qualitative": "excellent",
+            "quantitative": 5.0751256943
+          }
+        },
+        {
+          "image": "sample/IMG-ACT2599358_7.jpg",
+          "classification": {
+            "imageOf": "Kitchen",
+            "prediction": 0.9996643066
+          },
+          "quality": {
+            "qualitative": "excellent",
+            "quantitative": 4.885158062
           }
         }
       ]
     },
-    "score": 0.65026283
+    "rooms": [
+      {
+        "description": "Primary Bedroom",
+        "features": "ceiling fan(s)",
+        "features2": "full bath",
+        "features3": "high ceilings",
+        "length": null,
+        "width": null,
+        "level": "Second"
+      },
+      {
+        "description": "Primary Bathroom",
+        "features": "quartz counters",
+        "features2": "double vanity",
+        "features3": "full bath",
+        "length": null,
+        "width": null,
+        "level": "Second"
+      },
+      {
+        "description": "Kitchen",
+        "features": "kitchn - breakfast area",
+        "features2": "breakfast bar",
+        "features3": "pantry",
+        "length": null,
+        "width": null,
+        "level": "Main"
+      },
+      {
+        "description": "Game Room",
+        "features": "ceiling fan(s)",
+        "features2": "recessed lighting",
+        "features3": null,
+        "length": null,
+        "width": null,
+        "level": "Second"
+      }
+    ],
+    "nearby": {
+      "amenities": [
+        "Cluster Mailbox",
+        "Common Grounds",
+        "Dog Park",
+        "Fishing",
+        "Lake",
+        "Park"
+      ]
+    },
+    "estimate": {
+      "value": 488000
+    }
   },
   {
     "mlsNumber": "ACT9789317",
@@ -225,6 +319,9 @@
     "listPrice": 775000,
     "listDate": "2026-11-30T00:00:00.000-00:00",
     "daysOnMarket": 109,
+    "simpleDaysOnMarket": 13,
+    "originalPrice": 725000,
+    "lastStatus": "New",
     "address": {
       "area": "Travis",
       "city": "Austin",
@@ -253,7 +350,10 @@
       "sample/IMG-ACT9789317_1.jpg",
       "sample/IMG-ACT9789317_2.jpg",
       "sample/IMG-ACT9789317_3.jpg",
-      "sample/IMG-ACT9789317_4.jpg"
+      "sample/IMG-ACT9789317_4.jpg",
+      "sample/IMG-ACT9789317_5.jpg",
+      "sample/IMG-ACT9789317_6.jpg",
+      "sample/IMG-ACT9789317_7.jpg"
     ],
     "details": {
       "airConditioning": "Ceiling Fan(s), Central Air",
@@ -283,12 +383,15 @@
       "sqft": "2653",
       "style": "Condominium",
       "swimmingPool": "None",
+      "virtualTourUrl": null,
       "yearBuilt": "2024",
       "landAccessType": null,
       "landSewer": null,
       "viewType": "None",
       "zoningDescription": null,
       "analyticsClick": null,
+      "moreInformationLink": null,
+      "alternateURLVideoLink": null,
       "flooringType": "Vinyl, Wood",
       "foundationType": "Slab",
       "landscapeFeatures": null,
@@ -445,8 +548,56 @@
             "qualitative": "average",
             "quantitative": 3.8517427444
           }
+        },
+        {
+          "image": "sample/IMG-ACT9789317_7.jpg",
+          "classification": {
+            "imageOf": "Bathroom",
+            "prediction": 0.9994974136
+          },
+          "quality": {
+            "qualitative": "average",
+            "quantitative": 3.9885771275
+          }
         }
       ]
+    },
+    "rooms": [
+      {
+        "description": "Kitchen",
+        "features": "kitchn - breakfast area",
+        "features2": "center island",
+        "features3": "quartz counters",
+        "length": null,
+        "width": null,
+        "level": "Second"
+      },
+      {
+        "description": "Primary Bedroom",
+        "features": "ceiling fan(s)",
+        "features2": "high ceilings",
+        "features3": "vaulted ceiling(s)",
+        "length": null,
+        "width": null,
+        "level": "Third"
+      },
+      {
+        "description": "Primary Bathroom",
+        "features": "Full Bath",
+        "features2": null,
+        "features3": null,
+        "length": null,
+        "width": null,
+        "level": "Third"
+      }
+    ],
+    "nearby": {
+      "amenities": [
+        "Cluster Mailbox"
+      ]
+    },
+    "estimate": {
+      "value": 750000
     }
   },
   {
@@ -455,6 +606,9 @@
     "listPrice": 475000,
     "listDate": "2026-12-01T00:00:00.000-00:00",
     "daysOnMarket": 16,
+    "simpleDaysOnMarket": 12,
+    "originalPrice": 475000,
+    "lastStatus": "New",
     "address": {
       "area": "Travis",
       "city": "Austin",
@@ -483,7 +637,10 @@
       "sample/IMG-ACT8505208_1.jpg",
       "sample/IMG-ACT8505208_2.jpg",
       "sample/IMG-ACT8505208_3.jpg",
-      "sample/IMG-ACT8505208_4.jpg"
+      "sample/IMG-ACT8505208_4.jpg",
+      "sample/IMG-ACT8505208_5.jpg",
+      "sample/IMG-ACT8505208_6.jpg",
+      "sample/IMG-ACT8505208_7.jpg"
     ],
     "details": {
       "airConditioning": "Central Air",
@@ -513,12 +670,15 @@
       "sqft": "1600",
       "style": "Duplex",
       "swimmingPool": "None",
+      "virtualTourUrl": null,
       "yearBuilt": "1971",
       "landAccessType": null,
       "landSewer": null,
       "viewType": "None",
       "zoningDescription": null,
       "analyticsClick": null,
+      "moreInformationLink": null,
+      "alternateURLVideoLink": null,
       "flooringType": "Tile, Vinyl",
       "foundationType": "Slab",
       "landscapeFeatures": null,
@@ -578,6 +738,7 @@
       "features": "Trees-Large (Over 40 Ft)",
       "taxLot": null
     },
+    "condominium": null,
     "imageInsights": {
       "summary": {
         "quality": {
@@ -612,8 +773,381 @@
             "qualitative": "below average",
             "quantitative": 2.4468152523
           }
+        },
+        {
+          "image": "sample/IMG-ACT8505208_7.jpg",
+          "classification": {
+            "imageOf": "Kitchen",
+            "prediction": 0.9987699389
+          },
+          "quality": {
+            "qualitative": "average",
+            "quantitative": 3.7112944126
+          }
         }
       ]
+    },
+    "rooms": [],
+    "nearby": {
+      "amenities": [
+        "None"
+      ]
+    },
+    "estimate": {
+      "value": 446000
+    }
+  },
+  {
+    "mlsNumber": "ACT6846070",
+    "class": "ResidentialProperty",
+    "listPrice": 1849000,
+    "listDate": "2026-11-10T00:00:00.000-00:00",
+    "daysOnMarket": 175,
+    "simpleDaysOnMarket": 33,
+    "originalPrice": 1849000,
+    "lastStatus": "Sc",
+    "address": {
+      "area": "Travis",
+      "city": "Austin",
+      "country": "US",
+      "district": null,
+      "majorIntersection": null,
+      "neighborhood": "Bellaire",
+      "streetDirection": null,
+      "streetName": "Payne",
+      "streetNumber": "1918",
+      "streetSuffix": "Ave",
+      "unitNumber": null,
+      "zip": "78757",
+      "state": "TX",
+      "communityCode": null,
+      "streetDirectionPrefix": null,
+      "addressKey": "1918payneavenueaustin"
+    },
+    "map": {
+      "latitude": 30.338722,
+      "longitude": -97.735528,
+      "point": "POINT (-97.735528 30.338722)"
+    },
+    "images": [
+      "sample/IMG-ACT6846070_0.jpg",
+      "sample/IMG-ACT6846070_1.jpg",
+      "sample/IMG-ACT6846070_2.jpg",
+      "sample/IMG-ACT6846070_3.jpg",
+      "sample/IMG-ACT6846070_4.jpg",
+      "sample/IMG-ACT6846070_5.jpg",
+      "sample/IMG-ACT6846070_6.jpg",
+      "sample/IMG-ACT6846070_7.jpg"
+    ],
+    "details": {
+      "airConditioning": "Central Air",
+      "basement1": null,
+      "basement2": null,
+      "centralVac": null,
+      "den": null,
+      "description": "**** SAMPLE DATA **** Welcome to Paradisa’s new stunning 4-bedroom, 4-bathroom traditional-style home, where timeless elegance meets modern luxury. Nestled in a beautifully landscaped yard that feels like a Garden and Home magazine feature, this pool home is designed for comfort and style. The expansive kitchen with a wine fridge seamlessly flows into the light-filled living room, offering picturesque views of the sparkling pool. The primary suite is a private retreat overlooking the serene backyard and features a spa-inspired bathroom with oak cabinetry, marble floors, and walls bathed in natural light. Upstairs, a guest suite with its own bathroom provides privacy and convenience, while the versatile bonus room offers endless possibilities for your lifestyle needs. This home is a true masterpiece, blending traditional charm with contemporary amenities. Full intelligent home automation, pre-wired for surround sound, exterior security cameras, Cat6 ethernet wiring, and security. Built to maximize the home's efficiency, foam insulation is used in the exterior walls, garage, roof, and batt insulation on all interior walls. Other green features include a highly efficient HVAC system with Aprilaire (fresh air intake), tankless hot water, automatic irrigation with a bubbler for plants, and a complete gutter system. **** SAMPLE DATA ****",
+      "elevator": null,
+      "exteriorConstruction1": "HardiPlank Type",
+      "exteriorConstruction2": null,
+      "extras": "Built-In Refrigerator, Dishwasher, Disposal, Microwave, Oven, RNGHD, Stainless Steel Appliance(s), Vented Exhaust Fan, Tankless Water Heater, Wine Refrigerator",
+      "furnished": null,
+      "garage": null,
+      "heating": "Central",
+      "numBathrooms": 4,
+      "numBathroomsPlus": null,
+      "numBedrooms": 4,
+      "numBedroomsPlus": null,
+      "numFireplaces": null,
+      "numGarageSpaces": 1,
+      "numParkingSpaces": 3,
+      "numRooms": null,
+      "numRoomsPlus": null,
+      "patio": "Covered, Porch",
+      "propertyType": "Residential",
+      "sqft": "3240",
+      "style": "Single Family Residence",
+      "swimmingPool": "In Ground, Pool/Spa Combo",
+      "virtualTourUrl": "https://www.dropbox.com/scl/fi/vsqmrfyxra8l5532y7g3w/1918-Payne-Ave-Reel.m4v?rlkey=7yz4qcyy3c4wdyeexdns502co&raw=1",
+      "yearBuilt": "2024",
+      "landAccessType": null,
+      "landSewer": null,
+      "viewType": "None",
+      "zoningDescription": null,
+      "analyticsClick": null,
+      "moreInformationLink": null,
+      "alternateURLVideoLink": "https://www.dropbox.com/scl/fi/vsqmrfyxra8l5532y7g3w/1918-Payne-Ave-Reel.m4v?rlkey=7yz4qcyy3c4wdyeexdns502co&raw=1",
+      "flooringType": "Tile, Wood",
+      "foundationType": "Slab",
+      "landscapeFeatures": null,
+      "fireProtection": "Smoke Detector(s)",
+      "roofMaterial": "Metal",
+      "farmType": null,
+      "zoningType": null,
+      "businessType": null,
+      "businessSubType": null,
+      "landDisposition": null,
+      "storageType": null,
+      "constructionStyleSplitLevel": null,
+      "constructionStatus": null,
+      "loadingType": null,
+      "ceilingType": null,
+      "liveStreamEventURL": null,
+      "energuideRating": null,
+      "amperage": null,
+      "sewer": "Public Sewer",
+      "familyRoom": null,
+      "zoning": null,
+      "driveway": null,
+      "leaseTerms": null,
+      "centralAirConditioning": null,
+      "certificationLevel": null,
+      "energyCertification": null,
+      "parkCostMonthly": null,
+      "commonElementsIncluded": null,
+      "greenPropertyInformationStatement": null,
+      "handicappedEquipped": "None",
+      "laundryLevel": null,
+      "numKitchens": null,
+      "numKitchensPlus": null,
+      "sqftRange": null,
+      "numDrivewaySpaces": null,
+      "HOAFee": null,
+      "HOAFee2": null,
+      "HOAFee3": null,
+      "waterSource": "Public",
+      "livingAreaMeasurement": null,
+      "waterfront": null,
+      "bathrooms": [],
+      "numBathroomsHalf": null
+    },
+    "lot": {
+      "acres": 0.1603,
+      "depth": null,
+      "irregular": null,
+      "legalDescription": "LOT 14 BLK D BELLAIRE",
+      "measurement": null,
+      "width": null,
+      "size": "6982.67",
+      "source": null,
+      "dimensionsSource": null,
+      "dimensions": null,
+      "squareFeet": 6982.67,
+      "features": "Back Yard, Landscaped, Private, Sprinkler - Automatic, Sprinklers In Rear, Sprinklers In Front",
+      "taxLot": null
+    },
+    "condominium": null,
+    "imageInsights": {
+      "summary": {
+        "quality": {
+          "qualitative": {
+            "features": {
+              "livingRoom": "excellent",
+              "frontOfStructure": "average",
+              "kitchen": "excellent",
+              "diningRoom": "above average",
+              "bedroom": "excellent",
+              "bathroom": "excellent"
+            },
+            "overall": "excellent"
+          },
+          "quantitative": {
+            "features": {
+              "livingRoom": 5.0112247467,
+              "frontOfStructure": 3.9781489372,
+              "kitchen": 4.9106431007,
+              "diningRoom": 4.5497636795,
+              "bedroom": 5.0822834969,
+              "bathroom": 4.7978143692
+            },
+            "overall": 4.85422873495
+          }
+        }
+      },
+      "images": [
+        {
+          "image": "sample/IMG-ACT6846070_0.jpg",
+          "classification": {
+            "imageOf": "Front of Structure",
+            "prediction": 0.9371600747
+          },
+          "quality": {
+            "qualitative": "average",
+            "quantitative": 3.9781489372
+          }
+        },
+        {
+          "image": "sample/IMG-ACT6846070_2.jpg",
+          "classification": {
+            "imageOf": "Entrance Foyer",
+            "prediction": 0.9016528726
+          },
+          "quality": null
+        },
+        {
+          "image": "sample/IMG-ACT6846070_3.jpg",
+          "classification": {
+            "imageOf": "Kitchen",
+            "prediction": 0.9996906519
+          },
+          "quality": {
+            "qualitative": "above average",
+            "quantitative": 4.4008522034
+          }
+        },
+        {
+          "image": "sample/IMG-ACT6846070_4.jpg",
+          "classification": {
+            "imageOf": "Kitchen",
+            "prediction": 0.9985328913
+          },
+          "quality": {
+            "qualitative": "above average",
+            "quantitative": 4.3682594299
+          }
+        },
+        {
+          "image": "sample/IMG-ACT6846070_5.jpg",
+          "classification": {
+            "imageOf": "Kitchen",
+            "prediction": 0.9980036616
+          },
+          "quality": {
+            "qualitative": "above average",
+            "quantitative": 4.3375611305
+          }
+        },
+        {
+          "image": "sample/IMG-ACT6846070_6.jpg",
+          "classification": {
+            "imageOf": "Kitchen",
+            "prediction": 0.9990948439
+          },
+          "quality": {
+            "qualitative": "above average",
+            "quantitative": 4.6514620781
+          }
+        },
+        {
+          "image": "sample/IMG-ACT6846070_7.jpg",
+          "classification": {
+            "imageOf": "Kitchen",
+            "prediction": 0.9997656941
+          },
+          "quality": {
+            "qualitative": "excellent",
+            "quantitative": 4.9106431007
+          }
+        }
+      ]
+    },
+    "rooms": [
+      {
+        "description": "Primary Bedroom",
+        "features": "ceiling fan(s)",
+        "features2": "full bath",
+        "features3": "high ceilings",
+        "length": null,
+        "width": null,
+        "level": "Main"
+      },
+      {
+        "description": "Primary Bathroom",
+        "features": "quartz counters",
+        "features2": "double vanity",
+        "features3": "full bath",
+        "length": null,
+        "width": null,
+        "level": "Main"
+      },
+      {
+        "description": "Living Room",
+        "features": "ceiling fan(s)",
+        "features2": "high ceilings",
+        "features3": "recessed lighting",
+        "length": null,
+        "width": null,
+        "level": "Main"
+      },
+      {
+        "description": "Kitchen",
+        "features": "center island",
+        "features2": "dining room",
+        "features3": "gourmet kitchen",
+        "length": null,
+        "width": null,
+        "level": "Main"
+      },
+      {
+        "description": "Bedroom",
+        "features": "ceiling fan(s)",
+        "features2": "high ceilings",
+        "features3": "recessed lighting",
+        "length": null,
+        "width": null,
+        "level": "Main"
+      },
+      {
+        "description": "Bathroom",
+        "features": "quartz counters",
+        "features2": "full bath",
+        "features3": "high ceilings",
+        "length": null,
+        "width": null,
+        "level": "Main"
+      },
+      {
+        "description": "Bedroom",
+        "features": "ceiling fan(s)",
+        "features2": "full bath",
+        "features3": "high ceilings",
+        "length": null,
+        "width": null,
+        "level": "Second"
+      },
+      {
+        "description": "Bathroom",
+        "features": "quartz counters",
+        "features2": "full bath",
+        "features3": "high ceilings",
+        "length": null,
+        "width": null,
+        "level": "Second"
+      },
+      {
+        "description": "Media Room",
+        "features": "ceiling fan(s)",
+        "features2": "high ceilings",
+        "features3": "recessed lighting",
+        "length": null,
+        "width": null,
+        "level": "Second"
+      },
+      {
+        "description": "Bedroom",
+        "features": "ceiling fan(s)",
+        "features2": "high ceilings",
+        "features3": "recessed lighting",
+        "length": null,
+        "width": null,
+        "level": "Second"
+      },
+      {
+        "description": "Bathroom",
+        "features": "quartz counters",
+        "features2": "double vanity",
+        "features3": "full bath",
+        "length": null,
+        "width": null,
+        "level": "Second"
+      }
+    ],
+    "nearby": {
+      "amenities": [
+        "See Remarks"
+      ]
+    },
+    "estimate": {
+      "value": 1800000
     }
   }
 ]

@@ -3,14 +3,14 @@
  *
  *   users (keyed by ChatGPT's anonymized `_meta["openai/subject"]`)
  *     └─ searches (keyed by search_id; the newest is the default)
- *          ├─ criteria, rules, ratings, shown homes, round counter
+ *          ├─ criteria, weight events, ratings, shown homes, round counter
  *          └─ candidate pool (cached Listings for this search)
  *
  * State resets when the server restarts (POC). Production swaps this module for Redis/Postgres
  * behind the same functions; nothing else in the app touches the maps directly.
  */
 import { randomBytes } from "node:crypto";
-import type { Criteria, Listing, Rating, Rule, Slot } from "../types.js";
+import type { Criteria, Listing, Rating, Slot, WeightEvent } from "../types.js";
 import { HOME_TYPES, REGION_IDS } from "../types.js";
 
 export interface ShownEntry {
@@ -27,10 +27,6 @@ export interface PoolState {
   upstream_total: number;
   /** Base-query pages fetched so far (list view pages past the pool fetch more). */
   pages_fetched: number;
-  /** Refill queries already run (by cache key), so the same refill is never sent twice. */
-  refills: Set<string>;
-  /** Whether the one-time natural-light ranking has been fetched for this pool. */
-  light_fetched: boolean;
   /** Upstream Repliers calls made for this search (cache hits included in `calls_cached`). */
   calls: number;
   calls_cached: number;
@@ -40,7 +36,8 @@ export interface SearchState {
   id: string;
   created_at: number;
   criteria: Criteria;
-  rules: Rule[];
+  /** Weight changes (chips, model, implicit). Weights are folded from these. */
+  events: WeightEvent[];
   ratings: Map<string, Rating>;
   shown: Map<string, ShownEntry>;
   /** Listing ids per round, in slot order. */
@@ -69,8 +66,6 @@ export function emptyPool(): PoolState {
     fetched_at: 0,
     upstream_total: 0,
     pages_fetched: 0,
-    refills: new Set(),
-    light_fetched: false,
     calls: 0,
     calls_cached: 0,
   };
@@ -92,7 +87,7 @@ export function createSearch(subject: string, criteria: Criteria): SearchState {
     id: `s_${randomBytes(4).toString("hex")}`,
     created_at: Date.now(),
     criteria,
-    rules: [],
+    events: [],
     ratings: new Map(),
     shown: new Map(),
     batches: new Map(),
