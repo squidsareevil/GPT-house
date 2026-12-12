@@ -22,6 +22,10 @@
   --accent: #2b6e5a;
   --accent-soft: #dcefe8;
   --map-off: #f0efeb;
+  --map-land: #e9e8e2;
+  --map-edge: #ffffff;
+  --map-water: #9cc7e4;
+  --map-road: #c2bfb6;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 16px rgb(0 0 0 / 0.06);
   --shadow-pop: 0 8px 32px rgb(0 0 0 / 0.16);
   --radius: 16px;
@@ -51,6 +55,10 @@
   --accent: #6fcfb0;
   --accent-soft: #1f3b33;
   --map-off: #333331;
+  --map-land: #262625;
+  --map-edge: #1e1e1d;
+  --map-water: #3d6a8a;
+  --map-road: #55534f;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px rgb(0 0 0 / 0.25);
   --shadow-pop: 0 8px 32px rgb(0 0 0 / 0.5);
   color-scheme: dark;
@@ -161,19 +169,32 @@ textarea::placeholder, input::placeholder { color: var(--text-3); }
 .form__foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .form .banner { margin-top: 12px; }
 
-.map svg { width: 100%; height: auto; display: block; max-height: 300px; }
+.map svg { width: 100%; height: auto; display: block; max-height: 320px; }
+.map__land { fill: var(--map-land); }
 .map__region { cursor: pointer; outline: none; }
 .map__region path {
-  fill: var(--map-off); stroke: var(--surface); stroke-width: 2.5; stroke-linejoin: round;
-  transition: fill 0.15s;
+  fill: var(--map-off); fill-opacity: 0.55; stroke: var(--map-edge); stroke-width: 1.5; stroke-linejoin: round;
+  transition: fill 0.15s, fill-opacity 0.15s;
 }
-.map__region text { font-size: 13px; font-weight: 600; fill: var(--text-3); pointer-events: none; user-select: none; }
-.map__region--central text { font-size: 10px; }
-.map__region:hover path { fill: var(--surface-3); }
-.map__region.is-on path { fill: var(--accent); opacity: 0.85; }
-.map__region.is-on:hover path { opacity: 1; }
-.map__region.is-on text { fill: #fff; }
-.map__region:focus-visible path { stroke: var(--text); }
+.map__region:hover path { fill: var(--surface-3); fill-opacity: 0.8; }
+.map__region.is-on path { fill: var(--accent); fill-opacity: 0.5; }
+.map__region.is-on:hover path { fill-opacity: 0.65; }
+.map__region:focus-visible path { stroke: var(--text); stroke-width: 2.5; }
+.map__base, .map__labels { pointer-events: none; user-select: none; }
+.map__water { fill: none; stroke: var(--map-water); stroke-linecap: round; stroke-linejoin: round; stroke-width: 4; }
+.map__water--river { stroke-width: 2.5; }
+.map__road { fill: none; stroke: var(--map-road); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.map__road-label, .map__landmark text {
+  font-size: 8px; font-weight: 600; fill: var(--text-3);
+  paint-order: stroke; stroke: var(--map-land); stroke-width: 3px; stroke-linejoin: round;
+}
+.map__landmark circle { fill: var(--text-3); }
+.map__label {
+  font-size: 13px; font-weight: 700; fill: var(--text-2);
+  paint-order: stroke; stroke: var(--surface); stroke-width: 3.5px; stroke-linejoin: round;
+}
+.map__label--central { font-size: 10px; }
+.map__label.is-on { fill: var(--accent); }
 .map__foot { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin-top: 6px; }
 
 .range { position: relative; height: 44px; }
@@ -335,6 +356,7 @@ textarea::placeholder, input::placeholder { color: var(--text-3); }
 
 /* Batch footer ----------------------------------------------------------- */
 
+.batch__tip { font-size: 12px; color: var(--text-3); margin: 12px 0 0; text-align: center; }
 .batch__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
 .batch__round { font-size: 13px; font-weight: 600; color: var(--text-3); }
 .batch__actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }

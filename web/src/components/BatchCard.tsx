@@ -120,6 +120,8 @@ function RoundCard(p: Props) {
         </div>
       )}
 
+      <p class="batch__tip">Tip: rate each home and keep going batch by batch. Your feedback is how we learn your taste.</p>
+
       <footer class="batch__foot">
         <span class="batch__round">Round {p.batch.round}</span>
         <div class="batch__actions">

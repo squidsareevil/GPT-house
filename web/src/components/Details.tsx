@@ -83,7 +83,7 @@ export function Details({ home, round, backLabel, onBack }: Props) {
       </div>
 
       <section class="details__section">
-        <h3>How the photos rate</h3>
+        <h3>Our analysis</h3>
         <ul class="quality">
           {QUALITY.map(([k, label]) => {
             const q = h.quality?.[k];
