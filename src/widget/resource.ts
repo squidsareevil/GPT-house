@@ -5,15 +5,15 @@
  * The real UI is built in a separate thread into `web/dist/home-finder.html` (single self-contained file).
  * Until that file exists, a stub that dumps the tool output is served so the server is testable end to end.
  */
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "../config.js";
 
-export const WIDGET_URI = "ui://widget/home-finder.html";
-
 const here = dirname(fileURLToPath(import.meta.url));
 export const WIDGET_BUILD_PATH = resolve(here, "../../web/dist/home-finder.html");
+
 
 export function widgetResourceMeta(): Record<string, unknown> {
   const domain = config.publicHost ? `https://${config.publicHost}` : undefined;
@@ -75,3 +75,12 @@ const STUB_HTML = `<!doctype html>
   render();
 </script>
 </body></html>`;
+
+/**
+ * The widget's resource URI carries a hash of the built HTML, e.g.
+ * ui://widget/home-finder-3f9a1c2e.html. ChatGPT caches widget templates by URI, so a new
+ * build must get a new URI or ChatGPT keeps showing the old UI after "Refresh". Computed
+ * once at startup (npm start rebuilds the widget first); restart the server after a rebuild.
+ */
+export const WIDGET_URI_PREFIX = "ui://widget/home-finder";
+export const WIDGET_URI = `${WIDGET_URI_PREFIX}-${createHash("sha256").update(widgetHtml()).digest("hex").slice(0, 8)}.html`;

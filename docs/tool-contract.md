@@ -14,7 +14,7 @@ Source of truth in code: `src/tools/present.ts` (shapes) and `src/tools/register
 
 | | |
 |---|---|
-| URI | `ui://widget/home-finder.html` |
+| URI | `ui://widget/home-finder-<hash>.html`, where `<hash>` is the first 8 hex chars of the built HTML's SHA-256. ChatGPT caches templates by URI, so every new build gets a new URI. |
 | MIME type | `text/html;profile=mcp-app` |
 | File the server serves | `web/dist/home-finder.html` (one self-contained HTML file with inlined JS/CSS). Until it exists, a stub that dumps `toolOutput` is served. |
 | CSP | `resourceDomains: ["https://cdn.repliers.io"]` for photos, `connectDomains: []`. The widget makes no network calls of its own; everything goes through tools. |

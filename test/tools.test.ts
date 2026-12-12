@@ -106,10 +106,10 @@ describe("tools", () => {
     const meta = (n: string) => tools.find((t) => t.name === n)!._meta as Record<string, any>;
     expect(meta("start_search").ui.visibility).toEqual(["app"]);
     expect(meta("record_feedback").ui.visibility).toEqual(["app"]);
-    expect(meta("next_batch").ui.resourceUri).toBe("ui://widget/home-finder.html");
-    expect(meta("next_batch")["openai/outputTemplate"]).toBe("ui://widget/home-finder.html");
+    expect(meta("next_batch").ui.resourceUri).toMatch(/^ui:\/\/widget\/home-finder-[0-9a-f]{8}\.html$/);
+    expect(meta("next_batch")["openai/outputTemplate"]).toMatch(/^ui:\/\/widget\/home-finder-[0-9a-f]{8}\.html$/);
 
-    const r = await client.readResource({ uri: "ui://widget/home-finder.html" });
+    const r = await client.readResource({ uri: meta("next_batch").ui.resourceUri });
     const c = r.contents[0] as Record<string, any>;
     expect(c.mimeType).toBe("text/html;profile=mcp-app");
     expect(c._meta.ui.csp.resourceDomains).toContain("https://cdn.repliers.io");

@@ -59,7 +59,7 @@ Hover the ⓘ next to the error in the widget panel to see ChatGPT's reason. "Th
 see it, ChatGPT is still serving an older widget: select **Refresh tools** and start a new chat.
 
 1. Watch the `npm start` terminal. Every request ChatGPT makes prints a line such as
-   `[mcp] resources/read ui://widget/home-finder.html -> 200 (4 ms, 65 KB)`. No lines at all means
+   `[mcp] resources/read ui://widget/home-finder-<hash>.html -> 200 (4 ms, 65 KB)`. No lines at all means
    ChatGPT isn't reaching this server.
 2. Open ngrok's inspector at http://localhost:4040 to see each request and response. Check that the
    plugin's Server URL matches the current ngrok URL (it changes on every ngrok restart).
@@ -128,7 +128,7 @@ Behaviour worth knowing:
 
 ```
 ChatGPT ──MCP (streamable HTTP, /mcp)──► tools (src/tools)
-                                            │  structuredContent → widget (ui://widget/home-finder.html)
+                                            │  structuredContent → widget (ui://widget/home-finder-<hash>.html)
                                             ▼
                               sessions (src/session)  per user (openai/subject) → per search
                                             │  criteria, weight events, ratings, shown homes, pool
