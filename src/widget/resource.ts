@@ -22,7 +22,8 @@ export function widgetResourceMeta(): Record<string, unknown> {
       prefersBorder: true,
       csp: {
         // Photos load straight from the Repliers CDN; the widget makes no direct API calls.
-        resourceDomains: ["https://cdn.repliers.io"],
+        // Basemap tiles behind the region picker come from Esri's public canvas service.
+        resourceDomains: ["https://cdn.repliers.io", "https://server.arcgisonline.com"],
         connectDomains: [],
       },
       ...(domain ? { domain } : {}),
@@ -31,7 +32,7 @@ export function widgetResourceMeta(): Record<string, unknown> {
       "Austin home finder: a search form, then rounds of 3 homes (2 close matches + 1 labeled stretch) the user rates, " +
       "plus a fullscreen list view and saved homes.",
     "openai/widgetPrefersBorder": true,
-    "openai/widgetCSP": { connect_domains: [], resource_domains: ["https://cdn.repliers.io"] },
+    "openai/widgetCSP": { connect_domains: [], resource_domains: ["https://cdn.repliers.io", "https://server.arcgisonline.com"] },
     ...(domain ? { "openai/widgetDomain": domain } : {}),
     "openai/ui": { availableDisplayModes: ["inline", "fullscreen"] },
   };

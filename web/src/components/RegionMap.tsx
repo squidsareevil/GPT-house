@@ -1,12 +1,18 @@
 /**
  * The 5-region Austin map. Polygons come from the server as [lng, lat] rings; this
  * projects them into an SVG (flipping latitude) and makes each region a toggle.
- * At least one region stays on. A sparse base map (water, highways, airport) is drawn over
- * the zones with pointer-events off, so people can tell where each zone is.
+ * At least one region stays on.
+ *
+ * Under the zones is Esri's public light/dark gray canvas basemap (raster tiles, no API key),
+ * with its street and neighborhood labels drawn again on top of the zones so they stay readable.
+ * Everything is in Web Mercator pixel space at one zoom, so tiles and zone outlines line up.
+ * The tile host must be in the widget CSP's resourceDomains (src/widget/resource.ts).
  */
 import { useState } from "preact/hooks";
 import type { MapData, RegionId } from "../contract";
-import { LANDMARKS, ROADS, WATER, type LngLat } from "../austinBasemap";
+import { useHostGlobal } from "../host";
+
+type LngLat = [number, number];
 
 interface Props {
   map: MapData;
@@ -14,7 +20,25 @@ interface Props {
   onChange(next: RegionId[]): void;
 }
 
-const W = 320;
+const Z = 11;
+const TS = 256;
+const PAD = 0.01; // degrees of map shown around the zones
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
+const LAYERS = {
+  light: { base: "World_Light_Gray_Base", ref: "World_Light_Gray_Reference" },
+  dark: { base: "World_Dark_Gray_Base", ref: "World_Dark_Gray_Reference" },
+};
+const tileUrl = (layer: string, x: number, y: number) => `${ESRI}/${layer}/MapServer/tile/${Z}/${y}/${x}`;
+
+/** A tile that fails to load (offline, CSP) hides instead of showing a broken-image icon. */
+const hideTile = (e: Event) => ((e.currentTarget as SVGImageElement).style.visibility = "hidden");
+
+/** Web Mercator pixel coordinates at zoom Z. */
+const mx = (lng: number) => ((lng + 180) / 360) * TS * 2 ** Z;
+const my = (lat: number) => {
+  const s = Math.sin((lat * Math.PI) / 180);
+  return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * TS * 2 ** Z;
+};
 
 /** Area-weighted centroid of a ring: sits inside odd shapes better than a vertex average. */
 function labelPoint(ring: [number, number][], fallback: [number, number]): [number, number] {
@@ -32,14 +56,17 @@ function labelPoint(ring: [number, number][], fallback: [number, number]): [numb
 
 export function RegionMap({ map, selected, onChange }: Props) {
   const [hint, setHint] = useState(false);
+  const theme = useHostGlobal("theme") === "dark" ? "dark" : "light";
   const [minLng, minLat, maxLng, maxLat] = map.viewBox;
-  // Correct for longitude shrinking with latitude, so Austin isn't stretched sideways.
-  const kx = Math.cos(((minLat + maxLat) / 2) * (Math.PI / 180));
-  const H = Math.round((W * (maxLat - minLat)) / ((maxLng - minLng) * kx));
-  const x = (lng: number) => ((lng - minLng) / (maxLng - minLng)) * W;
-  const y = (lat: number) => ((maxLat - lat) / (maxLat - minLat)) * H;
-  const line = (pts: LngLat[]) => pts.map(([lng, lat], i) => `${i ? "L" : "M"}${x(lng).toFixed(1)},${y(lat).toFixed(1)}`).join("");
-  const path = (ring: LngLat[]) => line(ring) + "Z";
+  const L = mx(minLng - PAD), R = mx(maxLng + PAD), T = my(maxLat + PAD), B = my(minLat - PAD);
+  const W = R - L, H = B - T;
+  const k = W / 330; // viewBox units per CSS px at the usual rendered width, for label sizes
+  const path = (ring: LngLat[]) => ring.map(([lng, lat], i) => `${i ? "L" : "M"}${mx(lng).toFixed(1)},${my(lat).toFixed(1)}`).join("") + "Z";
+  const tiles: [number, number][] = [];
+  for (let tx = Math.floor(L / TS); tx <= Math.floor(R / TS); tx++)
+    for (let ty = Math.floor(T / TS); ty <= Math.floor(B / TS); ty++) tiles.push([tx, ty]);
+  const tileLayer = (layer: string) =>
+    tiles.map(([tx, ty]) => <image key={`${tx}-${ty}`} href={tileUrl(layer, tx, ty)} x={tx * TS} y={ty * TS} width={TS} height={TS} onError={hideTile} />);
 
   const toggle = (id: RegionId) => {
     const on = selected.includes(id);
@@ -54,69 +81,53 @@ export function RegionMap({ map, selected, onChange }: Props) {
   const all = selected.length === map.regions.length;
   return (
     <div class="map">
-      <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Austin regions">
-        <defs>
-          <clipPath id="map-clip">
-            <rect width={W} height={H} rx="10" />
-          </clipPath>
-        </defs>
-        <g clip-path="url(#map-clip)">
-          <rect class="map__land" width={W} height={H} />
+      <svg viewBox={`${L.toFixed(1)} ${T.toFixed(1)} ${W.toFixed(1)} ${H.toFixed(1)}`} role="group" aria-label="Austin regions">
+        <rect class="map__land" x={L} y={T} width={W} height={H} />
+        <g class="map__tiles" aria-hidden="true">{tileLayer(LAYERS[theme].base)}</g>
+        {map.regions.map((r) => {
+          const on = selected.includes(r.id);
+          return (
+            <g
+              key={r.id}
+              class={`map__region ${on ? "is-on" : ""}`}
+              role="checkbox"
+              aria-checked={on}
+              aria-label={`${r.label} Austin`}
+              tabIndex={0}
+              onClick={() => toggle(r.id)}
+              onKeyDown={(e) => {
+                if (e.key === " " || e.key === "Enter") {
+                  e.preventDefault();
+                  toggle(r.id);
+                }
+              }}
+            >
+              <path d={path(r.polygon)} vector-effect="non-scaling-stroke" />
+            </g>
+          );
+        })}
+        <g class="map__tiles map__tiles--ref" aria-hidden="true">{tileLayer(LAYERS[theme].ref)}</g>
+        <g class="map__labels" aria-hidden="true">
           {map.regions.map((r) => {
-            const on = selected.includes(r.id);
+            const [lx, ly] = labelPoint(r.polygon, r.centroid);
             return (
-              <g
+              <text
                 key={r.id}
-                class={`map__region ${on ? "is-on" : ""}`}
-                role="checkbox"
-                aria-checked={on}
-                aria-label={`${r.label} Austin`}
-                tabIndex={0}
-                onClick={() => toggle(r.id)}
-                onKeyDown={(e) => {
-                  if (e.key === " " || e.key === "Enter") {
-                    e.preventDefault();
-                    toggle(r.id);
-                  }
-                }}
+                class={`map__label ${selected.includes(r.id) ? "is-on" : ""}`}
+                x={mx(lx)}
+                y={my(ly)}
+                font-size={(r.id === "central" ? 11 : 14) * k}
+                style={{ strokeWidth: `${3.5 * k}px` }}
+                text-anchor="middle"
+                dominant-baseline="middle"
               >
-                <path d={path(r.polygon)} />
-              </g>
+                {r.label}
+              </text>
             );
           })}
-          <g class="map__base" aria-hidden="true">
-            {WATER.map((w) => (
-              <path key={w.id} class={`map__water map__water--${w.id}`} d={line(w.points)} />
-            ))}
-            {ROADS.map((rd) => (
-              <path key={rd.id} class="map__road" d={line(rd.points)} />
-            ))}
-            {ROADS.filter((rd) => rd.labelAt).map((rd) => (
-              <text key={rd.id} class="map__road-label" x={x(rd.labelAt![0])} y={y(rd.labelAt![1])} text-anchor="middle" dominant-baseline="middle">
-                {rd.label}
-              </text>
-            ))}
-            {LANDMARKS.map((l) => (
-              <g key={l.id} class="map__landmark">
-                <circle cx={x(l.at[0])} cy={y(l.at[1])} r="2.5" />
-                <text x={x(l.at[0]) + 5} y={y(l.at[1])} dominant-baseline="middle">
-                  {l.label}
-                </text>
-              </g>
-            ))}
-          </g>
-          <g class="map__labels" aria-hidden="true">
-            {map.regions.map((r) => {
-              const [lx, ly] = labelPoint(r.polygon, r.centroid);
-              return (
-                <text key={r.id} class={`map__label map__label--${r.id} ${selected.includes(r.id) ? "is-on" : ""}`} x={x(lx)} y={y(ly)} text-anchor="middle" dominant-baseline="middle">
-                  {r.label}
-                </text>
-              );
-            })}
-          </g>
         </g>
       </svg>
+      <div class="map__attr">Map: Esri, HERE, Garmin, © OpenStreetMap contributors</div>
       <div class="map__foot">
         <span class="muted">{hint ? "Keep at least one area." : all ? "All of Austin. Tap an area to leave it out." : `${selected.length} of ${map.regions.length} areas`}</span>
         {!all && (
