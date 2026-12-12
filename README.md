@@ -7,6 +7,8 @@ round shifts the selection a little rather than filtering homes out.
 
 Data comes from the Repliers free Preview API: monthly sample listings adapted from real MLS data.
 
+**New here? Follow [SETUP.md](SETUP.md)** for a step-by-step guide to running it locally, tunneling it and adding it to ChatGPT.
+
 - Product spec: Claude Doc "Austin home finder: product spec (POC)"
 - Widget/server interface: [docs/tool-contract.md](docs/tool-contract.md)
 
